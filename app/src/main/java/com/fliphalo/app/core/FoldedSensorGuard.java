@@ -25,15 +25,17 @@ public final class FoldedSensorGuard {
 
     private static final int SENSOR_OUTER_PROX_WRAP = 33171123;
     private static final int SENSOR_OUTER_PROX_RAW = 33171124;
+    private static final int SENSOR_DEVICE_ORIENTATION = 27; // android.sensor.device_orientation (XiaoMi SLPI)
     private static final float RAW_NEAR_THRESHOLD = 850f;
 
     private static volatile float lastHingeAngle = -1f;
     private static volatile boolean hingeRegistered = false;
-    /** 记忆用户放下/锁屏前最后一刻的非平放重力方向（0/90/180/270，-1 表示尚未采样） */
-    private static volatile int lastKnownCoverDeg = -1;
+    private static volatile boolean orientationMonitorRegistered = false;
+    /** 硬件 device_orientation 记忆的最后一次非平放方向（Surface.ROTATION_0/90/180/270 -> 0/90/180/270，-1 未采样） */
+    private static volatile int lastKnownSurfaceDeg = -1;
 
     public static int getLastKnownCoverDeg() {
-        return lastKnownCoverDeg;
+        return lastKnownSurfaceDeg;
     }
 
     /** 检查系统是否开启了方向锁定（ACCELEROMETER_ROTATION == 0 表示已锁定方向） */
@@ -49,13 +51,41 @@ public final class FoldedSensorGuard {
     }
 
     /**
-     * 外屏背面视角下的重力方向换算（相对默认“双摄在左上”正立态的顺时针旋转角）：
-     * - 0°：双摄左上；90°：双摄左下（逆时针横放）；180°：双摄右下（倒立）；270°：双摄右上（顺时针横放）。
-     * 因为外屏位于机身背面，面向外屏时传感器 +X 轴朝左，故使用 atan2(-ax, ay)。
+     * 启动高通/小米硬件级 device_orientation (type=27, Non-wakeup) 方向记忆：
+     * - 硬件传感中枢 on-change 运行，平放桌面 0 耗电、绝不唤醒屏幕；
+     * - 熄屏状态下即使反复拿起再放下，也能自动记住最后一次放平到桌面之前的真实 Surface.ROTATION_* 方向。
      */
-    private static int computeCoverOrientationDeg(float ax, float ay) {
+    public static void startOrientationMonitor(Context ctx) {
+        if (orientationMonitorRegistered || ctx == null) return;
+        try {
+            SensorManager sm = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
+            if (sm == null) return;
+            // 优先选 Non-wakeup 版本，绝不额外唤醒 CPU/屏幕
+            Sensor orient = sm.getDefaultSensor(SENSOR_DEVICE_ORIENTATION, false);
+            if (orient == null) orient = findSensorByType(sm, SENSOR_DEVICE_ORIENTATION);
+            if (orient == null) return;
+            orientationMonitorRegistered = sm.registerListener(new SensorEventListener() {
+                @Override
+                public void onSensorChanged(SensorEvent event) {
+                    if (event == null || event.values == null || event.values.length == 0) return;
+                    int rot = Math.round(event.values[0]);
+                    if (rot >= 0 && rot <= 3) {
+                        lastKnownSurfaceDeg = rot * 90;
+                    }
+                }
+                @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+            }, orient, SensorManager.SENSOR_DELAY_NORMAL);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 兜底重力换算（仅在不支持 type=27 的设备上使用）：
+     * MIX Flip 上 Surface.ROTATION_0 对应右下摄（ay > 0），ROTATION_180 对应左上摄（ay < 0）。
+     */
+    private static int computeFallbackSurfaceDeg(float ax, float ay) {
         if (Math.hypot(ax, ay) < 2.2) return -1;
-        double angle = Math.toDegrees(Math.atan2(-ax, ay));
+        double angle = Math.toDegrees(Math.atan2(ax, ay));
         if (angle >= -45 && angle < 45) return 0;
         if (angle >= 45 && angle < 135) return 90;
         if (angle >= -135 && angle < -45) return 270;
@@ -63,11 +93,10 @@ public final class FoldedSensorGuard {
     }
 
     /**
-     * 一次性重力方向抓拍（~220ms 即撤，0 常驻耗电）：
-     * 在锁屏/息屏瞬间记录手机放平到桌面之前的真实持握方向，供后续平放桌面来消息时复现。
+     * 一次性兜底采样（若硬件 device_orientation 已在运行，直接复用其硬件记忆值无需额外开重力）。
      */
     public static void sampleOrientationOnce(Context ctx) {
-        if (ctx == null || !isFolded(ctx)) return;
+        if (orientationMonitorRegistered || ctx == null || !isFolded(ctx)) return;
         SensorManager sm = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
         if (sm == null) return;
         Sensor accel = sm.getDefaultSensor(Sensor.TYPE_GRAVITY);
@@ -80,9 +109,9 @@ public final class FoldedSensorGuard {
             @Override
             public void onSensorChanged(SensorEvent e) {
                 if (e == null || e.values == null || e.values.length < 3) return;
-                int deg = computeCoverOrientationDeg(e.values[0], e.values[1]);
+                int deg = computeFallbackSurfaceDeg(e.values[0], e.values[1]);
                 if (deg >= 0) {
-                    lastKnownCoverDeg = deg;
+                    lastKnownSurfaceDeg = deg;
                     if (done.compareAndSet(false, true)) {
                         try { sm.unregisterListener(this); } catch (Throwable ignored) {}
                     }
@@ -220,27 +249,38 @@ public final class FoldedSensorGuard {
     }
 
     /**
-     * 仅在动画播放的几秒内短暂监听重力方向，自动反向校正 0/90/180/270°，播完立即释放。
+     * 仅在动画播放的几秒内短暂监听方向变化，优先使用硬件 device_orientation (type=27)，播完立即释放。
      */
     public static SensorEventListener registerUprightTracker(Context ctx, UprightListener listener) {
         SensorManager sm = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
         if (sm == null) return null;
-        Sensor accel = sm.getDefaultSensor(Sensor.TYPE_GRAVITY);
-        if (accel == null) accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-        if (accel == null) return null;
+        Sensor orient = sm.getDefaultSensor(SENSOR_DEVICE_ORIENTATION, false);
+        if (orient == null) orient = findSensorByType(sm, SENSOR_DEVICE_ORIENTATION);
+        final boolean useDeviceOrient = (orient != null);
+        Sensor target = useDeviceOrient ? orient : sm.getDefaultSensor(Sensor.TYPE_GRAVITY);
+        if (target == null) target = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+        if (target == null) return null;
 
-        final int[] lastDeg = {lastKnownCoverDeg};
-        if (lastKnownCoverDeg >= 0) {
-            listener.onUprightDegreesChanged(lastKnownCoverDeg);
+        final int[] lastDeg = {lastKnownSurfaceDeg};
+        if (lastKnownSurfaceDeg >= 0) {
+            listener.onUprightDegreesChanged(lastKnownSurfaceDeg);
         }
         SensorEventListener sel = new SensorEventListener() {
             @Override
             public void onSensorChanged(SensorEvent e) {
-                if (e == null || e.values == null || e.values.length < 3) return;
-                int deg = computeCoverOrientationDeg(e.values[0], e.values[1]);
-                if (deg < 0) return;
+                if (e == null || e.values == null || e.values.length == 0) return;
+                int deg;
+                if (useDeviceOrient) {
+                    int rot = Math.round(e.values[0]);
+                    if (rot < 0 || rot > 3) return;
+                    deg = rot * 90;
+                } else {
+                    if (e.values.length < 3) return;
+                    deg = computeFallbackSurfaceDeg(e.values[0], e.values[1]);
+                    if (deg < 0) return;
+                }
 
-                lastKnownCoverDeg = deg;
+                lastKnownSurfaceDeg = deg;
                 if (deg != lastDeg[0]) {
                     lastDeg[0] = deg;
                     listener.onUprightDegreesChanged(deg);
@@ -249,7 +289,7 @@ public final class FoldedSensorGuard {
             @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
         };
         try {
-            sm.registerListener(sel, accel, SensorManager.SENSOR_DELAY_UI);
+            sm.registerListener(sel, target, SensorManager.SENSOR_DELAY_UI);
             return sel;
         } catch (Throwable ignored) {
             return null;

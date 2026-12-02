@@ -174,24 +174,26 @@ public final class HaloRenderView extends View {
     }
 
     /**
-     * 基于真实 DisplayCutout 物理角落（而非容易因 installRotation=2 错位的 display.getRotation()）
-     * 计算将当前画布对齐到目标观众正立视角所需的顺时针旋转角：
+     * 将同源的硬件 device_orientation (Surface.ROTATION_* -> 0/90/180/270) 与当前 Display.getRotation() 做差，
+     * 得出精确的观众正立画布顺时针补偿角：
      * - uprightDegrees < 0：严格跟随系统当前亮屏方向（返回 0°）；
-     * - uprightDegrees >= 0：对比当前双摄物理角落与目标观众方向，精确得出 0/90/180/270° 净补偿角。
+     * - uprightDegrees >= 0：canvasRot = (targetSurfaceDeg - displaySurfaceDeg + 360) % 360。
      */
     private int resolveViewerCanvasRotation(CameraGeometry rawGeo) {
         if (miniPreviewMode || uprightDegrees < 0 || rawGeo == null) return 0;
-        int currentCornerDeg;
-        if (!rawGeo.cameraOnRight && !rawGeo.cameraOnBottom) {
-            currentCornerDeg = 0;   // 左上
-        } else if (!rawGeo.cameraOnRight) {
-            currentCornerDeg = 90;  // 左下
-        } else if (rawGeo.cameraOnBottom) {
-            currentCornerDeg = 180; // 右下
-        } else {
-            currentCornerDeg = 270; // 右上
-        }
-        return ((uprightDegrees - currentCornerDeg) % 360 + 360) % 360;
+        int displayDeg = 0;
+        try {
+            android.view.Display disp = getDisplay();
+            if (disp != null) {
+                switch (disp.getRotation()) {
+                    case android.view.Surface.ROTATION_90: displayDeg = 90; break;
+                    case android.view.Surface.ROTATION_180: displayDeg = 180; break;
+                    case android.view.Surface.ROTATION_270: displayDeg = 270; break;
+                    default: displayDeg = 0; break;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return ((uprightDegrees - displayDeg) % 360 + 360) % 360;
     }
 
     /** 注入手机里真实的微信/QQ 图标，让设置页迷你预览也呈现 100% 真实手机图标 */

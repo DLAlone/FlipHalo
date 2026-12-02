@@ -80,6 +80,7 @@ public final class SystemUiOverlayController {
         CharacterPackManager.setLogger(XposedBridge::log);
         initConfig();
         FoldedSensorGuard.startHingeMonitor(this.sysuiCtx);
+        FoldedSensorGuard.startOrientationMonitor(this.sysuiCtx);
         registerReceivers();
         XposedBridge.log(TAG + ": initialized in " + this.sysuiCtx.getPackageName());
     }
