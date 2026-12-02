@@ -518,6 +518,16 @@ public final class MainActivity extends Activity {
                     applyAndPreview();
                 });
 
+        addDivider(guardCard);
+        addSwitchRow(guardCard,
+                "跟随系统方向锁定",
+                "开启时若系统已锁方向则按亮屏方向播放；关闭则始终按放桌面前的重力方向适配 4 方位",
+                cfg.followRotationLock,
+                checked -> {
+                    cfg.followRotationLock = checked;
+                    applyAndPreview();
+                });
+
         // 7. 底部极简折叠项：特殊厚壳精细微调
         buildCollapsedFineTuneFooter(root);
 

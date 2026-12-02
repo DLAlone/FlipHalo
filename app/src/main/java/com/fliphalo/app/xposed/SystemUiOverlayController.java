@@ -153,6 +153,8 @@ public final class SystemUiOverlayController {
                         dismissOverlay(false);
                     });
                 } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                    // 息屏/放回桌面瞬间抓拍一次 220ms 重力方向，供平放桌面来消息时准确复现放下前的朝向
+                    FoldedSensorGuard.sampleOrientationOnce(sysuiCtx);
                     // 关键防竞态：如果覆盖窗是在 1 秒内刚拉起的，忽略上一轮息屏延迟到达的 ACTION_SCREEN_OFF！
                     long elapsedSinceStart = SystemClock.elapsedRealtime() - overlayStartedAtMs;
                     if (activeView != null && elapsedSinceStart < 1000L) {
@@ -449,10 +451,18 @@ public final class SystemUiOverlayController {
         this.overlayStartedAtMs = now;
         armHardWatchdog(wm, view);
 
-        uprightTracker = FoldedSensorGuard.registerUprightTracker(sysuiCtx, deg ->
-                mainHandler.post(() -> {
-                    if (activeView != null) activeView.setUprightDegrees(deg);
-                }));
+        boolean obeyRotationLock = cfg.followRotationLock && FoldedSensorGuard.isSystemRotationLocked(sysuiCtx);
+        if (obeyRotationLock) {
+            // 用户开启了方向锁定且勾选了「跟随系统方向锁定」：严格按系统当前亮屏方向播放，绝不额外旋转
+            view.setUprightDegrees(-1);
+        } else {
+            // 使用放下前记忆的方向（平放桌面时立刻生效），同时在播动画期间响应实时倾斜
+            view.setUprightDegrees(FoldedSensorGuard.getLastKnownCoverDeg());
+            uprightTracker = FoldedSensorGuard.registerUprightTracker(sysuiCtx, deg ->
+                    mainHandler.post(() -> {
+                        if (activeView != null) activeView.setUprightDegrees(deg);
+                    }));
+        }
 
         if (needWakeNow) {
             wakeUpScreenNative();

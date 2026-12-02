@@ -85,6 +85,7 @@ public final class HaloConfig {
 
     public boolean pocketGuard = true;
     public boolean dndSilence = true;
+    public boolean followRotationLock = true;
 
     public boolean filterEnabled = false;
     public Set<String> allowedPackages = new LinkedHashSet<>();
@@ -144,6 +145,7 @@ public final class HaloConfig {
             o.put("showAppIcon", showAppIcon);
             o.put("pocketGuard", pocketGuard);
             o.put("dndSilence", dndSilence);
+            o.put("followRotationLock", followRotationLock);
             o.put("filterEnabled", filterEnabled);
             JSONArray arr = new JSONArray();
             if (allowedPackages != null) {
@@ -179,6 +181,7 @@ public final class HaloConfig {
             c.showAppIcon = o.optBoolean("showAppIcon", true);
             c.pocketGuard = o.optBoolean("pocketGuard", true);
             c.dndSilence = o.optBoolean("dndSilence", true);
+            c.followRotationLock = o.optBoolean("followRotationLock", true);
             c.filterEnabled = o.optBoolean("filterEnabled", false);
             c.allowedPackages = new LinkedHashSet<>();
             JSONArray arr = o.optJSONArray("allowedPackages");

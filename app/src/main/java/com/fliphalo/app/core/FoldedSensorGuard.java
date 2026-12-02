@@ -29,6 +29,78 @@ public final class FoldedSensorGuard {
 
     private static volatile float lastHingeAngle = -1f;
     private static volatile boolean hingeRegistered = false;
+    /** 记忆用户放下/锁屏前最后一刻的非平放重力方向（0/90/180/270，-1 表示尚未采样） */
+    private static volatile int lastKnownCoverDeg = -1;
+
+    public static int getLastKnownCoverDeg() {
+        return lastKnownCoverDeg;
+    }
+
+    /** 检查系统是否开启了方向锁定（ACCELEROMETER_ROTATION == 0 表示已锁定方向） */
+    public static boolean isSystemRotationLocked(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            return android.provider.Settings.System.getInt(
+                    ctx.getContentResolver(),
+                    android.provider.Settings.System.ACCELEROMETER_ROTATION, 0) == 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * 外屏背面视角下的重力方向换算（相对默认“双摄在左上”正立态的顺时针旋转角）：
+     * - 0°：双摄左上；90°：双摄左下（逆时针横放）；180°：双摄右下（倒立）；270°：双摄右上（顺时针横放）。
+     * 因为外屏位于机身背面，面向外屏时传感器 +X 轴朝左，故使用 atan2(-ax, ay)。
+     */
+    private static int computeCoverOrientationDeg(float ax, float ay) {
+        if (Math.hypot(ax, ay) < 2.2) return -1;
+        double angle = Math.toDegrees(Math.atan2(-ax, ay));
+        if (angle >= -45 && angle < 45) return 0;
+        if (angle >= 45 && angle < 135) return 90;
+        if (angle >= -135 && angle < -45) return 270;
+        return 180;
+    }
+
+    /**
+     * 一次性重力方向抓拍（~220ms 即撤，0 常驻耗电）：
+     * 在锁屏/息屏瞬间记录手机放平到桌面之前的真实持握方向，供后续平放桌面来消息时复现。
+     */
+    public static void sampleOrientationOnce(Context ctx) {
+        if (ctx == null || !isFolded(ctx)) return;
+        SensorManager sm = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
+        if (sm == null) return;
+        Sensor accel = sm.getDefaultSensor(Sensor.TYPE_GRAVITY);
+        if (accel == null) accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+        if (accel == null) return;
+
+        final AtomicBoolean done = new AtomicBoolean(false);
+        final SensorEventListener[] holder = new SensorEventListener[1];
+        holder[0] = new SensorEventListener() {
+            @Override
+            public void onSensorChanged(SensorEvent e) {
+                if (e == null || e.values == null || e.values.length < 3) return;
+                int deg = computeCoverOrientationDeg(e.values[0], e.values[1]);
+                if (deg >= 0) {
+                    lastKnownCoverDeg = deg;
+                    if (done.compareAndSet(false, true)) {
+                        try { sm.unregisterListener(this); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+            @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+        };
+        try {
+            if (!sm.registerListener(holder[0], accel, SensorManager.SENSOR_DELAY_FASTEST)) return;
+        } catch (Throwable ignored) {
+            return;
+        }
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (done.compareAndSet(false, true)) {
+                try { sm.unregisterListener(holder[0]); } catch (Throwable ignored) {}
+            }
+        }, 220L);
+    }
 
     public interface PocketCheckCallback {
         void onResult(boolean occluded);
@@ -157,21 +229,18 @@ public final class FoldedSensorGuard {
         if (accel == null) accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
         if (accel == null) return null;
 
-        final int[] lastDeg = {0};
+        final int[] lastDeg = {lastKnownCoverDeg};
+        if (lastKnownCoverDeg >= 0) {
+            listener.onUprightDegreesChanged(lastKnownCoverDeg);
+        }
         SensorEventListener sel = new SensorEventListener() {
             @Override
             public void onSensorChanged(SensorEvent e) {
                 if (e == null || e.values == null || e.values.length < 3) return;
-                float ax = e.values[0];
-                float ay = e.values[1];
-                if (Math.hypot(ax, ay) < 2.2) return;
-                double angle = Math.toDegrees(Math.atan2(ax, ay));
-                int deg;
-                if (angle >= -45 && angle < 45) deg = 0;
-                else if (angle >= 45 && angle < 135) deg = 90;
-                else if (angle >= -135 && angle < -45) deg = 270;
-                else deg = 180;
+                int deg = computeCoverOrientationDeg(e.values[0], e.values[1]);
+                if (deg < 0) return;
 
+                lastKnownCoverDeg = deg;
                 if (deg != lastDeg[0]) {
                     lastDeg[0] = deg;
                     listener.onUprightDegreesChanged(deg);
