@@ -61,6 +61,7 @@ public final class SystemUiOverlayController {
     private boolean isPreviewSession = false;
     private long overlayStartedAtMs = 0L;
     private Runnable pendingRemoveRunnable = null;
+    private Runnable hardWatchdogRunnable = null;
     private PowerManager.WakeLock triggerWakeLock = null;
 
     // 群消息连发状态 & 亮屏/息屏时间戳
@@ -145,6 +146,12 @@ public final class SystemUiOverlayController {
                     mainHandler.post(() -> startPreviewDemo(burst));
                 } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
                     lastScreenOnMs = SystemClock.elapsedRealtime();
+                } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
+                    // 解锁进桌面后，无条件确保任何外屏黑屏覆盖窗被彻底移除
+                    mainHandler.post(() -> {
+                        flushPendingRemove();
+                        dismissOverlay(false);
+                    });
                 } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                     // 关键防竞态：如果覆盖窗是在 1 秒内刚拉起的，忽略上一轮息屏延迟到达的 ACTION_SCREEN_OFF！
                     long elapsedSinceStart = SystemClock.elapsedRealtime() - overlayStartedAtMs;
@@ -163,6 +170,7 @@ public final class SystemUiOverlayController {
         f.addAction(FlipHaloBridge.ACTION_PREVIEW);
         f.addAction(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_USER_PRESENT);
         try {
             if (Build.VERSION.SDK_INT >= 33) {
                 sysuiCtx.registerReceiver(br, f, Context.RECEIVER_EXPORTED);
@@ -297,6 +305,7 @@ public final class SystemUiOverlayController {
         long now = SystemClock.elapsedRealtime();
         if (activeView != null) {
             activeView.triggerBurstHaloReset(color, tag, appIcon);
+            armHardWatchdog(activeWm, activeView);
             return;
         }
         // 按「上一次萌宠动画播放结束时间」计算冷却间隔，直观匹配「播完多久后再播新动画」防群消息轰炸
@@ -351,20 +360,46 @@ public final class SystemUiOverlayController {
         }
     }
 
+    private void flushPendingRemove() {
+        Runnable r = pendingRemoveRunnable;
+        if (r != null) {
+            mainHandler.removeCallbacks(r);
+            pendingRemoveRunnable = null;
+            r.run();
+        }
+    }
+
+    private void armHardWatchdog(final WindowManager wm, final HaloRenderView view) {
+        if (hardWatchdogRunnable != null) {
+            mainHandler.removeCallbacks(hardWatchdogRunnable);
+            hardWatchdogRunnable = null;
+        }
+        hardWatchdogRunnable = () -> {
+            hardWatchdogRunnable = null;
+            XposedBridge.log(TAG + ": hard watchdog force-removing FlipHaloOverlay");
+            if (activeView == view) {
+                dismissOverlay(false);
+            } else {
+                safeRemoveView(wm, view);
+                if (activeView == null) releaseTriggerWakeLock();
+            }
+        };
+        // 最长绝对不超过 12 秒，任何异常/切屏/折叠展开都绝不可能让纯黑遮罩永久残留！
+        mainHandler.postDelayed(hardWatchdogRunnable, 12000L);
+    }
+
     private void showOverlay(
             HaloConfig cfg, int color, String tag, Bitmap appIcon,
             boolean forceHalo, boolean suppressAnim, boolean preview, boolean shouldSleepOnFinish) {
-        if (pendingRemoveRunnable != null) {
-            mainHandler.removeCallbacks(pendingRemoveRunnable);
-            pendingRemoveRunnable = null;
-        }
+        // 关键修复：绝对不能只 removeCallbacks 取消旧窗口的移除任务，必须立刻同步执行移除，杜绝孤儿黑屏遮罩永久残留！
+        flushPendingRemove();
         dismissOverlay(false);
 
         DisplayManager dm = (DisplayManager) sysuiCtx.getSystemService(Context.DISPLAY_SERVICE);
         Display targetDisplay = dm != null ? dm.getDisplay(Display.DEFAULT_DISPLAY) : null;
         Context displayCtx = (targetDisplay != null)
                 ? sysuiCtx.createDisplayContext(targetDisplay) : sysuiCtx;
-        WindowManager wm = (WindowManager) displayCtx.getSystemService(Context.WINDOW_SERVICE);
+        final WindowManager wm = (WindowManager) displayCtx.getSystemService(Context.WINDOW_SERVICE);
         if (wm == null) {
             releaseTriggerWakeLock();
             return;
@@ -379,12 +414,23 @@ public final class SystemUiOverlayController {
             if (!isPreviewSession) {
                 userDismissedUntilMs = SystemClock.elapsedRealtime() + 8000L;
             }
-            dismissOverlay(false);
+            if (activeView == view) {
+                dismissOverlay(false);
+            } else {
+                // 即使该视图已脱离 activeView 指针，点击也必须强制立刻移除自身！
+                safeRemoveView(wm, view);
+                if (activeView == null) releaseTriggerWakeLock();
+            }
         });
 
         view.setPlaybackListener(() -> mainHandler.post(() -> {
-            boolean shouldSleep = (!isPreviewSession && weWokeScreen);
-            dismissOverlay(shouldSleep);
+            if (activeView == view) {
+                boolean shouldSleep = (!isPreviewSession && weWokeScreen);
+                dismissOverlay(shouldSleep);
+            } else {
+                safeRemoveView(wm, view);
+                if (activeView == null) releaseTriggerWakeLock();
+            }
         }));
 
         if (!attachSystemOverlay(wm, view)) {
@@ -401,6 +447,7 @@ public final class SystemUiOverlayController {
         this.isPreviewSession = preview;
         this.weWokeScreen = (!preview && shouldSleepOnFinish);
         this.overlayStartedAtMs = now;
+        armHardWatchdog(wm, view);
 
         uprightTracker = FoldedSensorGuard.registerUprightTracker(sysuiCtx, deg ->
                 mainHandler.post(() -> {
@@ -492,6 +539,10 @@ public final class SystemUiOverlayController {
 
     private void dismissOverlay(boolean goToSleepFirst) {
         cancelPendingDemos();
+        if (hardWatchdogRunnable != null) {
+            mainHandler.removeCallbacks(hardWatchdogRunnable);
+            hardWatchdogRunnable = null;
+        }
         final WindowManager wm = this.activeWm;
         final HaloRenderView view = this.activeView;
         final boolean wasRealAnim = (!this.isPreviewSession && this.activeSessionPlayedAnim);
