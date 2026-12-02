@@ -1,0 +1,98 @@
+{
+  "id": "gemini_star",
+  "name": "星双子 · 原版",
+  "author": "CrossPet (MIT) × FlipHalo HD",
+  "isChoreoPack": true,
+  "anchors": {
+    "update": {
+      "cx": 226,
+      "cy": 102,
+      "size": 116,
+      "rotDeg": 0
+    },
+    "carry12": {
+      "cx": 398,
+      "cy": 356,
+      "size": 150,
+      "rotDeg": -10
+    },
+    "carry13": {
+      "cx": 398,
+      "cy": 334,
+      "size": 150,
+      "rotDeg": -10
+    },
+    "carry14": {
+      "cx": 398,
+      "cy": 356,
+      "size": 150,
+      "rotDeg": -10
+    },
+    "hug16": {
+      "cx": 273,
+      "cy": 408,
+      "size": 136,
+      "rotDeg": 0
+    }
+  },
+  "actions": [
+    {
+      "id": "hd_camera_lift",
+      "label": "扶镜高举图标",
+      "desc": "贴合双摄圆弧扶边探头，双手举起真实应用图标献宝",
+      "choreography": "HD_CAMERA_LIFT",
+      "allowedPositions": [
+        "camera"
+      ]
+    },
+    {
+      "id": "hd_right_float",
+      "label": "右框反重力飘浮",
+      "desc": "从右侧边框扶墙探出，反重力飘浮托举图标优雅亮相",
+      "choreography": "HD_RIGHT_FLOAT",
+      "allowedPositions": [
+        "right_edge"
+      ]
+    },
+    {
+      "id": "hd_bottom_search",
+      "label": "底边放大镜寻宝",
+      "desc": "底边框拿放大镜张望发现新消息，惊喜捧出图标并戴星冠眨眼",
+      "choreography": "HD_BOTTOM_SEARCH",
+      "allowedPositions": [
+        "bottom_edge"
+      ]
+    },
+    {
+      "id": "hd_top_drop",
+      "label": "顶部反重力空降",
+      "desc": "从顶边框无重力飘降落屏，甜笑献出应用图标后轻盈溜走",
+      "choreography": "HD_TOP_DROP",
+      "allowedPositions": [
+        "top_edge"
+      ]
+    },
+    {
+      "id": "mini_sprint_carry",
+      "label": "抱图标狂奔急刹",
+      "desc": "抱着应用图标狂奔急刹，指着图标提醒后轻快跑离",
+      "choreography": "MINI_SPRINT_CARRY",
+      "allowedPositions": [
+        "bottom_edge",
+        "left_edge",
+        "right_edge"
+      ]
+    },
+    {
+      "id": "cat_pounce",
+      "label": "小猫残影飞扑",
+      "desc": "图标从镜头光环弹飞，小猫伏地蓄力拉出残影凌空扑住落地抱紧",
+      "choreography": "CAT_POUNCE",
+      "allowedPositions": [
+        "camera",
+        "bottom_edge",
+        "left_edge"
+      ]
+    }
+  ]
+}

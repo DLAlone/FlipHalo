@@ -1,0 +1,12 @@
+build/
+release/
+*.keystore
+*.jks
+*.p12
+tools/*.keystore
+keystore.properties
+local.properties
+.env
+*.iml
+.idea/
+.gradle/

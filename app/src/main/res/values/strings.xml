@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">外屏灵光</string>
+    <string name="xposed_desc">MIX Flip 1/2 合盖纯黑外屏镜头流光与萌宠提醒（自动对齐双摄 · 零 Root · 零联网）</string>
+</resources>
