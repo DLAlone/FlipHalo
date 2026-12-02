@@ -8,7 +8,7 @@
 
 ---
 
-## 核心功能亮点（v1.0.0）
+## 核心功能亮点（v1.0.1）
 
 ### 1. 纯黑 OLED 双摄流光（零锁屏闪屏）
 - **零闪屏体验**：收到消息时先在纯黑 OLED 层挂载顶层覆盖窗口再唤起显示，彻底避免亮屏瞬间露出原厂锁屏；点击黑屏任意位置可随时退场查看锁屏，动画结束后自动无缝回息屏。
@@ -31,7 +31,7 @@
 
 ## 安装与启用（仅需 3 步）
 
-1. 前往 [Releases 页面](https://github.com/DLAlone/FlipHalo/releases) 下载并安装 **`FlipHalo_v1.0.0.apk`**；
+1. 前往 [Releases 页面](https://github.com/DLAlone/FlipHalo/releases) 下载并安装 **`FlipHalo_v1.0.1.apk`**；
 2. 打开 **LSPosed**，启用「外屏灵光」，作用域 **仅需勾选 `系统界面 (com.android.systemui)`**；
 3. 重启一次系统界面（或重启手机），打开「外屏灵光」App 即可在设置页内实时预览并自定义效果。
 
