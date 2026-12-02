@@ -8,6 +8,32 @@
 
 ---
 
+## 效果实景展示
+
+### 1. 3 种镜头光圈流光（支持双摄独立 / 连体胶囊 / 单镜隐蔽）
+
+| 双环滚动 | 整圈高亮 | 波纹扩散 |
+| :---: | :---: | :---: |
+| ![双环滚动](docs/media/halo_dual_spin.webp) | ![整圈高亮](docs/media/halo_full_ring.webp) | ![波纹扩散](docs/media/halo_ripple.webp) |
+
+### 2. 2 套内置高清角色立绘（怀抱 / 高举真实系统 App 图标）
+
+| 星双子（原版） | 星双子（魔术师） |
+| :---: | :---: |
+| <img src="docs/media/char_star.webp" width="240" alt="星双子原版" /> | <img src="docs/media/char_magician.webp" width="240" alt="星双子魔术师" /> |
+
+### 3. 6 套萌宠物理互动动作（支持全随机 / 自由指定）
+
+| 镜头高举 | 右侧浮现 | 底部探头 |
+| :---: | :---: | :---: |
+| ![镜头高举](docs/media/act_camera_lift.webp) | ![右侧浮现](docs/media/act_right_float.webp) | ![底部探头](docs/media/act_bottom_search.webp) |
+
+| 顶部空降 | 抱图标狂奔 | 猫咪扑击 |
+| :---: | :---: | :---: |
+| ![顶部空降](docs/media/act_top_drop.webp) | ![抱图标狂奔](docs/media/act_sprint_carry.webp) | ![猫咪扑击](docs/media/act_cat_pounce.webp) |
+
+---
+
 ## 核心功能亮点（v1.0.1）
 
 ### 1. 纯黑 OLED 双摄流光（零锁屏闪屏）
