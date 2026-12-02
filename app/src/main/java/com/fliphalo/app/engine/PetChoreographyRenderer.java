@@ -134,7 +134,7 @@ public final class PetChoreographyRenderer {
 
     private static String[] requiredSpritesFor(String choreo) {
         if ("HD_RIGHT_FLOAT".equals(choreo)) {
-            return new String[]{"edge_right", "edge_right_peek", "float", "greet_evening", "happy", "bye"};
+            return new String[]{"edge_right", "edge_right_peek", "edge_left", "edge_left_peek", "float", "greet_evening", "happy", "bye"};
         }
         if ("HD_BOTTOM_SEARCH".equals(choreo)) {
             return new String[]{"searching", "surprised", "asking", "proud", "bye"};
@@ -221,10 +221,19 @@ public final class PetChoreographyRenderer {
         float frame = t * 264f;
         float bezelR = geo.lensRadius * 1.12f;
         boolean onRight = geo.cameraOnRight;
+        boolean onBottom = geo.cameraOnBottom;
         float dir = onRight ? -1f : 1f;
-        float lensRimX = onRight ? (geo.cx2 - bezelR) : (geo.cx2 + bezelR);
-        float showCx = onRight ? (w * 0.44f) : (w * 0.56f);
-        float showBottomY = Math.min(h - 140f * scale, geo.cy2 + 345f * scale);
+        // 选取最靠近屏幕内侧的那枚镜头作为探头锚点（避免倒立/横屏时贴在屏幕最外角被裁切）
+        float anchorCx = geo.horizontalPair ? (onRight ? geo.cx1 : geo.cx2) : geo.cx1;
+        float anchorCy = geo.horizontalPair ? geo.cy1 : (onBottom ? geo.cy1 : geo.cy2);
+        float lensRimX = onRight ? (anchorCx - bezelR) : (anchorCx + bezelR);
+        float peekY = clamp(anchorCy, 220f * scale, h - 220f * scale);
+        float showCx = onRight
+                ? (geo.horizontalPair ? w * 0.34f : w * 0.38f)
+                : (geo.horizontalPair ? w * 0.68f : w * 0.56f);
+        float showBottomY = onBottom
+                ? Math.min(h - 90f * scale, Math.max(h * 0.72f, anchorCy + 240f * scale))
+                : Math.min(h - 140f * scale, anchorCy + 345f * scale);
         float hdScale = 0.94f * scale;
 
         // 柔和空间底晕（绝不叠亮脸部）
@@ -242,14 +251,14 @@ public final class PetChoreographyRenderer {
             if (frame < 24f) {
                 float edgeX = lensRimX + dir * lerp(-210f * scale, -30f * scale, s1);
                 float rot = dir * lerp(-8f, 2.5f, s1);
-                drawEdgeAlignedSprite(canvas, a.get("edge_left"), edgeX, geo.cy2 - 10f * scale,
+                drawEdgeAlignedSprite(canvas, a.get("edge_left"), edgeX, peekY - 10f * scale,
                         0.86f * scale, 1f, rot, onRight, bright);
             } else {
                 float s2 = springEval(frame - 24f, 11f, 190f, 0.72f);
                 float edgeX = lensRimX + dir * lerp(-36f * scale, -10f * scale, s2);
                 float rot = dir * lerp(1.5f, 4.3f, s2);
                 float sq = 1f + (1f - s2) * 0.08f;
-                drawEdgeAlignedSprite(canvas, a.get("edge_left_peek"), edgeX, geo.cy2 - 4f * scale,
+                drawEdgeAlignedSprite(canvas, a.get("edge_left_peek"), edgeX, peekY - 4f * scale,
                         0.88f * scale, sq, rot, onRight, bright);
             }
         } else if (frame < 72f) {
@@ -311,8 +320,12 @@ public final class PetChoreographyRenderer {
 
             if (showIcon) {
                 float floatS = springEval(fl, 12f, 160f, 0.75f);
-                float ix = lerp(showCx - 12f * scale, showCx + dir * 230f * scale, floatS);
-                float iy = lerp(showBottomY - 490f * scale, showBottomY - 455f * scale, floatS)
+                float targetIx = clamp(showCx + dir * 230f * scale, 130f * scale, w - 130f * scale);
+                float targetIy = onBottom
+                        ? Math.min(showBottomY - 455f * scale, geo.cutoutTop - 130f * scale)
+                        : (showBottomY - 455f * scale);
+                float ix = lerp(showCx - 12f * scale, targetIx, floatS);
+                float iy = lerp(showBottomY - 490f * scale, targetIy, floatS)
                         + (float) Math.sin(fl * 0.12f) * 10f * scale;
                 float isz = lerp(115f, 166f, floatS) * scale;
                 drawRealAppIcon(canvas, appIcon, accent, ix, iy, isz,
@@ -324,8 +337,8 @@ public final class PetChoreographyRenderer {
             float fl = frame - 208f;
             float wavePause = clamp01(fl / 16f);
             float slideT = easeInOutCubic(clamp01((fl - 14f) / 40f));
-            float cx = lerp(showCx, geo.cx2 - dir * 130f * scale, slideT);
-            float by = lerp(showBottomY, geo.cy2 + 250f * scale, slideT);
+            float cx = lerp(showCx, anchorCx - dir * 130f * scale, slideT);
+            float by = lerp(showBottomY, peekY + 250f * scale, slideT);
             float rot = -dir * 3f * slideT + (float) Math.sin(fl * 0.24f) * 1.8f * (1f - slideT * 0.5f);
             float alpha = (1f - clamp01((fl - 42f) / 13f)) * bright;
 
@@ -337,8 +350,12 @@ public final class PetChoreographyRenderer {
             if (showIcon) {
                 float fade = 1f - clamp01(fl / 22f);
                 if (fade > 0.01f) {
-                    float ix = lerp(showCx + dir * 230f * scale, showCx + dir * 40f * scale, 1f - fade);
-                    float iy = lerp(showBottomY - 455f * scale, showBottomY - 375f * scale, 1f - fade);
+                    float targetIx = clamp(showCx + dir * 230f * scale, 130f * scale, w - 130f * scale);
+                    float targetIy = onBottom
+                            ? Math.min(showBottomY - 455f * scale, geo.cutoutTop - 130f * scale)
+                            : (showBottomY - 455f * scale);
+                    float ix = lerp(targetIx, showCx + dir * 40f * scale, 1f - fade);
+                    float iy = lerp(targetIy, showBottomY - 375f * scale, 1f - fade);
                     drawRealAppIcon(canvas, appIcon, accent, ix, iy,
                             166f * scale * (0.25f + 0.75f * fade), (1f - fade) * 24f, 0.65f, fade * bright);
                 }
@@ -349,7 +366,7 @@ public final class PetChoreographyRenderer {
 
         // 扶镜触碰光环涟漪（绘制在镜头边缘处）
         if (frame >= 8f && frame <= 38f) {
-            drawPulseRing(canvas, lensRimX - dir * 4f * scale, geo.cy2 - 36f * scale,
+            drawPulseRing(canvas, lensRimX - dir * 4f * scale, peekY - 36f * scale,
                     (frame - 8f) / 30f, accent, 95f * scale, bright);
         }
     }
@@ -363,41 +380,64 @@ public final class PetChoreographyRenderer {
             int accent, Bitmap appIcon, boolean showIcon, float bright) {
         float frame = t * 264f;
         float hdScale = 0.92f * scale;
-        float peekY = h * 0.58f;
-        float showCx = w * 0.63f;
-        float showCy = h * 0.60f;
+        // 若双摄在右侧（倒立右下 / 横屏右上），自动镜像改从左侧开阔边框扶墙探出，绝不被镜头遮挡！
+        boolean useLeftEdge = geo.cameraOnRight;
+        float sideDir = useLeftEdge ? 1f : -1f; // 出场与图标偏移方向：左边出则向右(+1)，右边出则向左(-1)
+        float peekY = geo.cameraOnBottom ? (h * 0.44f) : (h * 0.58f);
+        float showCx = useLeftEdge ? (w * 0.37f) : (w * 0.63f);
+        float showCy = geo.cameraOnBottom ? (h * 0.48f) : (h * 0.60f);
+        float iconYBase = geo.cameraOnBottom
+                ? Math.min(showCy - 45f * scale, geo.cutoutTop - 135f * scale)
+                : (showCy - 45f * scale);
+
+        canvas.save();
+        clipOutDualCameras(canvas, geo, geo.lensRadius * 1.12f - 2f * scale);
 
         if (frame < 46f) {
-            // 右边框扶墙探头（edge_right -> edge_right_peek）
+            // 开阔侧边框扶墙探头
             float s1 = springEval(Math.max(0f, frame - 2f), 12f, 155f, 0.8f);
             if (frame < 24f) {
-                float rightX = w + lerp(210f * scale, 26f * scale, s1);
-                drawRightEdgeSprite(canvas, a.get("edge_right"), rightX, peekY,
-                        0.88f * scale, 1f, lerp(7f, -2.5f, s1), bright);
+                if (useLeftEdge) {
+                    float leftX = -lerp(210f * scale, 26f * scale, s1);
+                    drawEdgeAlignedSprite(canvas, a.get("edge_left"), leftX, peekY,
+                            0.88f * scale, 1f, lerp(-7f, 2.5f, s1), false, bright);
+                } else {
+                    float rightX = w + lerp(210f * scale, 26f * scale, s1);
+                    drawRightEdgeSprite(canvas, a.get("edge_right"), rightX, peekY,
+                            0.88f * scale, 1f, lerp(7f, -2.5f, s1), bright);
+                }
             } else {
                 float s2 = springEval(frame - 24f, 11f, 190f, 0.72f);
-                float rightX = w + lerp(32f * scale, 8f * scale, s2);
-                drawRightEdgeSprite(canvas, a.get("edge_right_peek"), rightX, peekY,
-                        0.90f * scale, 1f + (1f - s2) * 0.08f, lerp(-1.5f, -4.5f, s2), bright);
+                if (useLeftEdge) {
+                    float leftX = -lerp(32f * scale, 8f * scale, s2);
+                    drawEdgeAlignedSprite(canvas, a.get("edge_left_peek"), leftX, peekY,
+                            0.90f * scale, 1f + (1f - s2) * 0.08f, lerp(1.5f, 4.5f, s2), false, bright);
+                } else {
+                    float rightX = w + lerp(32f * scale, 8f * scale, s2);
+                    drawRightEdgeSprite(canvas, a.get("edge_right_peek"), rightX, peekY,
+                            0.90f * scale, 1f + (1f - s2) * 0.08f, lerp(-1.5f, -4.5f, s2), bright);
+                }
             }
             if (frame >= 10f && frame <= 40f) {
-                drawPulseRing(canvas, w - 12f * scale, peekY - 30f * scale, (frame - 10f) / 30f, accent, 100f * scale, bright);
+                float rimX = useLeftEdge ? (12f * scale) : (w - 12f * scale);
+                drawPulseRing(canvas, rimX, peekY - 30f * scale, (frame - 10f) / 30f, accent, 100f * scale, bright);
             }
         } else if (frame < 152f) {
-            // 蹬开右边框开启反重力飘浮（float 长发向上飞舞！）托着 App 图标滑至黄金视野
+            // 蹬开边框开启反重力飘浮（float 长发向上飞舞！）托着 App 图标滑至黄金视野
             float fl = frame - 46f;
             float glideS = springEval(fl, 13f, 120f, 0.9f);
-            float cx = lerp(w - 110f * scale, showCx, glideS);
+            float startCx = useLeftEdge ? (110f * scale) : (w - 110f * scale);
+            float cx = lerp(startCx, showCx, glideS);
             float bobY = (float) Math.sin(fl * 0.085f) * 24f * scale;
             float cy = lerp(peekY + 40f * scale, showCy, glideS) + bobY;
-            float tilt = (float) Math.sin(fl * 0.07f) * 5.5f + lerp(-12f, 0f, glideS);
+            float tilt = (float) Math.sin(fl * 0.07f) * 5.5f + lerp(sideDir * 12f, 0f, glideS);
 
             drawSoftAura(canvas, cx, cy, 360f * scale, accent, 0.24f * glideS * bright);
 
             // 飘浮星光拖尾
             for (int i = 0; i < 4; i++) {
                 float p = ((fl * 0.025f) + i * 0.25f) % 1f;
-                float sx = cx + (120f + p * 180f) * scale;
+                float sx = cx - sideDir * (120f + p * 180f) * scale;
                 float sy = cy + (float) Math.sin(p * 6f + i) * 70f * scale;
                 drawStar(canvas, sx, sy, (16f * (1f - p)) * scale,
                         (i % 2 == 0) ? 0xFFFFF5B8 : blendWhite(accent, 0.4f),
@@ -406,12 +446,12 @@ public final class PetChoreographyRenderer {
 
             // 绘制反重力飘浮原画
             drawCenteredSprite(canvas, a.get("float"), cx, cy, hdScale,
-                    1f + (float) Math.sin(fl * 0.1f) * 0.025f, tilt, false, bright);
+                    1f + (float) Math.sin(fl * 0.1f) * 0.025f, tilt, useLeftEdge, bright);
 
             if (showIcon) {
                 float popS = springEval(Math.max(0f, fl - 8f), 11f, 175f, 0.72f);
-                float ix = cx - lerp(60f, 255f, popS) * scale;
-                float iy = cy - 45f * scale + (float) Math.sin(fl * 0.11f - 0.8f) * 14f * scale;
+                float ix = cx + sideDir * lerp(60f, 255f, popS) * scale;
+                float iy = iconYBase + (float) Math.sin(fl * 0.11f - 0.8f) * 14f * scale;
                 float isz = lerp(42f, 178f, popS) * scale;
                 for (float trig : new float[]{14f, 56f}) {
                     float rp = (fl - trig) / 34f;
@@ -432,12 +472,12 @@ public final class PetChoreographyRenderer {
 
             drawSoftAura(canvas, showCx, showCy, 340f * scale, accent, 0.22f * bright);
             drawBottomCenteredSprite(canvas, a.get("greet_evening"), showCx, bottomY - hop,
-                    hdScale, sq, (float) Math.sin(fl * 0.1f) * 2f, true, bright,
+                    hdScale, sq, (float) Math.sin(fl * 0.1f) * 2f, !useLeftEdge, bright,
                     null, null, null, accent, false);
 
             if (showIcon) {
-                float ix = showCx - 255f * scale;
-                float iy = showCy - 45f * scale + (float) Math.sin(fl * 0.11f) * 10f * scale;
+                float ix = showCx + sideDir * 255f * scale;
+                float iy = iconYBase + (float) Math.sin(fl * 0.11f) * 10f * scale;
                 if (fl < 28f) {
                     drawPulseRing(canvas, ix, iy, fl / 28f, accent, 215f * scale, bright);
                 }
@@ -446,26 +486,28 @@ public final class PetChoreographyRenderer {
                 drawOrbitStars(canvas, ix, iy, 126f * scale, fl + 90f, accent, bright);
             }
         } else {
-            // 回头挥手，缓缓飘回右边框背后藏起
+            // 回头挥手，缓缓飘回原边框背后藏起
             float fl = frame - 210f;
             float slideT = easeInOutCubic(clamp01((fl - 10f) / 42f));
-            float cx = lerp(showCx, w + 250f * scale, slideT);
+            float exitX = useLeftEdge ? (-250f * scale) : (w + 250f * scale);
+            float cx = lerp(showCx, exitX, slideT);
             float bottomY = showCy + 285f * scale - (float) Math.sin(fl * 0.12f) * 14f * scale;
             float alpha = (1f - clamp01((fl - 40f) / 14f)) * bright;
 
             drawBottomCenteredSprite(canvas, a.get("bye"), cx, bottomY, hdScale,
-                    1f, 3f * slideT, false, alpha, null, null, null, accent, false);
+                    1f, -sideDir * 3f * slideT, useLeftEdge, alpha, null, null, null, accent, false);
 
             if (showIcon) {
                 float fade = 1f - clamp01(fl / 22f);
                 if (fade > 0.01f) {
-                    float ix = lerp(showCx - 255f * scale, showCx - 40f * scale, 1f - fade);
-                    float iy = showCy - 45f * scale;
+                    float ix = lerp(showCx + sideDir * 255f * scale, showCx + sideDir * 40f * scale, 1f - fade);
+                    float iy = iconYBase;
                     drawRealAppIcon(canvas, appIcon, accent, ix, iy,
                             182f * scale * (0.25f + 0.75f * fade), (1f - fade) * 25f, 0.6f, fade * bright);
                 }
             }
         }
+        canvas.restore();
     }
 
     // =========================================================================
@@ -478,9 +520,32 @@ public final class PetChoreographyRenderer {
         float frame = t * 264f;
         float floorY = h - 26f * scale;
         float hdScale = 0.92f * scale;
-        float showCx = w * 0.62f;
+        // 按 4 方位避开底部双摄区域：右下摄→站左下、左下摄→站右下、右上摄→站左下、左上摄→默认右下
+        boolean flipChar = geo.cameraOnRight;
+        float showCx;
+        float iconX;
+        float iconY;
+        if (geo.cameraOnBottom && geo.cameraOnRight) {
+            showCx = w * 0.34f;
+            iconX = w * 0.66f;
+            iconY = Math.min(floorY - 460f * scale, geo.cutoutTop - 140f * scale);
+        } else if (geo.cameraOnBottom) {
+            showCx = w * 0.76f;
+            iconX = w * 0.38f;
+            iconY = Math.min(floorY - 360f * scale, geo.cutoutTop - 140f * scale);
+        } else if (geo.cameraOnRight) {
+            showCx = w * 0.38f;
+            iconX = showCx + 295f * scale;
+            iconY = floorY - 340f * scale;
+        } else {
+            showCx = w * 0.62f;
+            iconX = showCx - 295f * scale;
+            iconY = floorY - 340f * scale;
+        }
 
         drawFloorReflection(canvas, floorY, w, h, accent, env4(frame, 0f, 18f, 240f, 263f) * bright);
+        canvas.save();
+        clipOutDualCameras(canvas, geo, geo.lensRadius * 1.12f - 2f * scale);
 
         if (frame < 58f) {
             // 从底边框探出拿放大镜左右张望寻找新消息（searching）
@@ -491,7 +556,7 @@ public final class PetChoreographyRenderer {
 
             drawFloorShadow(canvas, scanX, floorY, 150f * scale, Math.max(0f, bottomY - floorY), accent, bright);
             drawBottomCenteredSprite(canvas, a.get("searching"), scanX, bottomY, hdScale,
-                    1f + (1f - riseS) * 0.08f, tilt, false, bright, null, null, null, accent, false);
+                    1f + (1f - riseS) * 0.08f, tilt, flipChar, bright, null, null, null, accent, false);
         } else if (frame < 90f) {
             // 突然发现新消息！惊喜一跳（surprised）+ 图标从光环闪现弹出！
             float fl = frame - 58f;
@@ -500,19 +565,18 @@ public final class PetChoreographyRenderer {
 
             drawFloorShadow(canvas, showCx, floorY, 150f * scale, hop, accent, bright);
             drawBottomCenteredSprite(canvas, a.get("surprised"), showCx, floorY - hop, hdScale,
-                    sq, 0f, false, bright, null, null, null, accent, false);
+                    sq, 0f, flipChar, bright, null, null, null, accent, false);
 
             // 头顶金色惊喜双星
             float sp = clamp01(fl / 22f);
-            drawStar(canvas, showCx - 130f * scale, floorY - 560f * scale - sp * 28f * scale,
+            drawStar(canvas, showCx + (flipChar ? 130f : -130f) * scale, floorY - 560f * scale - sp * 28f * scale,
                     24f * (float) Math.sin(sp * Math.PI) * scale, 0xFFFFF5B8, bright, fl * 3f);
 
             if (showIcon) {
                 float popS = springEval(Math.max(0f, fl - 4f), 10f, 190f, 0.68f);
-                float ix = showCx - 295f * scale;
-                float iy = floorY - 340f * scale - (1f - popS) * 40f * scale;
-                drawPulseRing(canvas, ix, iy, clamp01(fl / 28f), accent, 225f * scale, bright);
-                drawRealAppIcon(canvas, appIcon, accent, ix, iy, lerp(28f, 184f, popS) * scale,
+                float iy = iconY - (1f - popS) * 40f * scale;
+                drawPulseRing(canvas, iconX, iy, clamp01(fl / 28f), accent, 225f * scale, bright);
+                drawRealAppIcon(canvas, appIcon, accent, iconX, iy, lerp(28f, 184f, popS) * scale,
                         lerp(-18f, 0f, popS), 0.9f, bright);
             }
         } else if (frame < 160f) {
@@ -524,17 +588,16 @@ public final class PetChoreographyRenderer {
 
             drawFloorShadow(canvas, showCx, floorY, 155f * scale, 0f, accent, bright);
             drawBottomCenteredSprite(canvas, a.get("asking"), showCx, floorY, hdScale,
-                    sq, sway, false, bright, null, null, null, accent, false);
+                    sq, sway, flipChar, bright, null, null, null, accent, false);
 
             if (showIcon) {
-                float ix = showCx - 295f * scale;
-                float iy = floorY - 340f * scale + (float) Math.sin(fl * 0.11f) * 11f * scale;
+                float iy = iconY + (float) Math.sin(fl * 0.11f) * 11f * scale;
                 if (fl >= 16f && fl <= 48f) {
-                    drawPulseRing(canvas, ix, iy, (fl - 16f) / 32f, accent, 220f * scale, bright);
+                    drawPulseRing(canvas, iconX, iy, (fl - 16f) / 32f, accent, 220f * scale, bright);
                 }
-                drawRealAppIcon(canvas, appIcon, accent, ix, iy, 186f * scale,
+                drawRealAppIcon(canvas, appIcon, accent, iconX, iy, 186f * scale,
                         (float) Math.sin(fl * 0.085f) * 4.5f, 0.92f, bright);
-                drawOrbitStars(canvas, ix, iy, 128f * scale, fl, accent, bright);
+                drawOrbitStars(canvas, iconX, iy, 128f * scale, fl, accent, bright);
             }
         } else if (frame < 214f) {
             // 戴上星冠傲娇眨眼 WINK（proud）炫耀展示！
@@ -544,14 +607,13 @@ public final class PetChoreographyRenderer {
 
             drawFloorShadow(canvas, showCx, floorY, 150f * scale, hop, accent, bright);
             drawBottomCenteredSprite(canvas, a.get("proud"), showCx, floorY - hop, hdScale,
-                    sq, (float) Math.sin(fl * 0.1f) * 1.8f, false, bright, null, null, null, accent, false);
+                    sq, (float) Math.sin(fl * 0.1f) * 1.8f, flipChar, bright, null, null, null, accent, false);
 
             if (showIcon) {
-                float ix = showCx - 295f * scale;
-                float iy = floorY - 340f * scale + (float) Math.sin((fl + 70f) * 0.11f) * 11f * scale;
-                drawRealAppIcon(canvas, appIcon, accent, ix, iy, 186f * scale,
+                float iy = iconY + (float) Math.sin((fl + 70f) * 0.11f) * 11f * scale;
+                drawRealAppIcon(canvas, appIcon, accent, iconX, iy, 186f * scale,
                         (float) Math.sin((fl + 70f) * 0.085f) * 4.5f, 0.92f, bright);
-                drawOrbitStars(canvas, ix, iy, 128f * scale, fl + 70f, accent, bright);
+                drawOrbitStars(canvas, iconX, iy, 128f * scale, fl + 70f, accent, bright);
             }
         } else {
             // 挥手再见并缓缓缩回底边框下
@@ -562,18 +624,19 @@ public final class PetChoreographyRenderer {
 
             drawFloorShadow(canvas, showCx, floorY, 145f * scale * (1f - sinkT), 0f, accent, alpha);
             drawBottomCenteredSprite(canvas, a.get("bye"), showCx, bottomY, hdScale,
-                    1f, (float) Math.sin(fl * 0.22f) * 2.2f, false, alpha, null, null, null, accent, false);
+                    1f, (float) Math.sin(fl * 0.22f) * 2.2f, flipChar, alpha, null, null, null, accent, false);
 
             if (showIcon) {
                 float fade = 1f - clamp01(fl / 20f);
                 if (fade > 0.01f) {
-                    float ix = lerp(showCx - 295f * scale, showCx - 120f * scale, 1f - fade);
-                    float iy = lerp(floorY - 340f * scale, floorY - 120f * scale, 1f - fade);
+                    float ix = lerp(iconX, showCx, 1f - fade);
+                    float iy = lerp(iconY, floorY - 120f * scale, 1f - fade);
                     drawRealAppIcon(canvas, appIcon, accent, ix, iy,
                             186f * scale * (0.25f + 0.75f * fade), (1f - fade) * 22f, 0.6f, fade * bright);
                 }
             }
         }
+        canvas.restore();
     }
 
     // =========================================================================
@@ -586,9 +649,15 @@ public final class PetChoreographyRenderer {
         float frame = t * 264f;
         float hdScale = 0.92f * scale;
         // 自动避开双摄所在半边，从另一半顶边优雅空降！
-        float dropCx = geo.cameraOnRight ? (w * 0.36f) : (w * 0.68f);
+        float dropCx = geo.cameraOnRight ? (w * 0.36f) : (geo.cameraOnBottom ? w * 0.74f : w * 0.68f);
         float iconSideDir = geo.cameraOnRight ? 1f : -1f;
-        float landBottomY = h * 0.78f;
+        float landBottomY = geo.cameraOnBottom ? (h * 0.88f) : (h * 0.78f);
+        float iconRestY = geo.cameraOnBottom
+                ? Math.min(landBottomY - 285f * scale, geo.cutoutTop - 135f * scale)
+                : (landBottomY - 285f * scale);
+
+        canvas.save();
+        clipOutDualCameras(canvas, geo, geo.lensRadius * 1.12f - 2f * scale);
 
         if (frame < 68f) {
             // 顶部圆角边框反重力飘降（float 长发向上飞舞，超契合空降风压！）
@@ -634,7 +703,7 @@ public final class PetChoreographyRenderer {
 
             if (showIcon) {
                 float ix = dropCx + iconSideDir * 265f * scale;
-                float iy = landBottomY - 285f * scale + (float) Math.sin(fl * 0.11f) * 11f * scale;
+                float iy = iconRestY + (float) Math.sin(fl * 0.11f) * 11f * scale;
                 for (float trig : new float[]{4f, 44f}) {
                     float rp = (fl - trig) / 34f;
                     if (rp > 0f && rp < 1f) {
@@ -656,7 +725,7 @@ public final class PetChoreographyRenderer {
 
             if (showIcon) {
                 float ix = dropCx + iconSideDir * 265f * scale;
-                float iy = landBottomY - 285f * scale + (float) Math.sin((fl + 86f) * 0.11f) * 11f * scale;
+                float iy = iconRestY + (float) Math.sin((fl + 86f) * 0.11f) * 11f * scale;
                 drawRealAppIcon(canvas, appIcon, accent, ix, iy, 184f * scale,
                         (float) Math.sin((fl + 86f) * 0.09f) * 4.5f, 0.92f, bright);
                 drawOrbitStars(canvas, ix, iy, 128f * scale, fl + 86f, accent, bright);
@@ -675,12 +744,13 @@ public final class PetChoreographyRenderer {
                 float fade = 1f - clamp01(fl / 22f);
                 if (fade > 0.01f) {
                     float ix = lerp(dropCx + iconSideDir * 265f * scale, dropCx, 1f - fade);
-                    float iy = lerp(landBottomY - 285f * scale, landBottomY - 420f * scale, 1f - fade);
+                    float iy = lerp(iconRestY, iconRestY - 135f * scale, 1f - fade);
                     drawRealAppIcon(canvas, appIcon, accent, ix, iy,
                             184f * scale * (0.25f + 0.75f * fade), (1f - fade) * 26f, 0.6f, fade * bright);
                 }
             }
         }
+        canvas.restore();
     }
 
     // =========================================================================
@@ -694,14 +764,33 @@ public final class PetChoreographyRenderer {
         float floorY = h - 38f * scale;
         // 从 544×592 4×超清原图按 0.76x 超采样绘制（~450px 高，刀锋锐利无任何锯齿模糊！）
         float charScale = 0.76f * scale;
+        // 当摄像头在底部时，强制从无遮挡的另一侧冲出并急停在开阔半区，图标悬停在摄像头上方！
+        if (geo.cameraOnBottom) {
+            fromRight = !geo.cameraOnRight;
+        }
         float dir = fromRight ? -1f : 1f;
         float startX = fromRight ? (w + 165f * scale) : (-165f * scale);
-        float stopX = fromRight ? (w * 0.38f) : (w * 0.62f);
-        float showcaseCharX = fromRight ? (w * 0.34f) : (w * 0.66f);
-        float floatIconX = fromRight ? (w * 0.64f) : (w * 0.39f);
-        float floatIconY = floorY - 325f * scale;
+        float stopX, showcaseCharX, floatIconX, floatIconY;
+        if (geo.cameraOnBottom && geo.cameraOnRight) {
+            stopX = w * 0.34f;
+            showcaseCharX = w * 0.32f;
+            floatIconX = w * 0.65f;
+            floatIconY = Math.min(floorY - 325f * scale, geo.cutoutTop - 145f * scale);
+        } else if (geo.cameraOnBottom) {
+            stopX = w * 0.76f;
+            showcaseCharX = w * 0.78f;
+            floatIconX = w * 0.40f;
+            floatIconY = Math.min(floorY - 325f * scale, geo.cutoutTop - 145f * scale);
+        } else {
+            stopX = fromRight ? (w * 0.38f) : (w * 0.62f);
+            showcaseCharX = fromRight ? (w * 0.34f) : (w * 0.66f);
+            floatIconX = fromRight ? (w * 0.64f) : (w * 0.39f);
+            floatIconY = floorY - 325f * scale;
+        }
 
         drawFloorReflection(canvas, floorY, w, h, accent, env4(frame, 0f, 18f, 240f, 263f) * bright);
+        canvas.save();
+        clipOutDualCameras(canvas, geo, geo.lensRadius * 1.12f - 2f * scale);
 
         if (frame < 58f) {
             // PHASE 1: 快进抱真实 App 图标狂奔（mini_12/13/14 + 真前爪压在图标左下角！）
@@ -853,6 +942,7 @@ public final class PetChoreographyRenderer {
                         null, null, null, accent, false);
             }
         }
+        canvas.restore();
     }
 
     // =========================================================================
@@ -865,17 +955,70 @@ public final class PetChoreographyRenderer {
         float frame = t * 264f;
         float floorY = h - 38f * scale;
         float charScale = 0.78f * scale;
-        float launchX = w * 0.23f;
-        float landX = w * 0.675f;
-        float catchX = w * 0.63f;
-        float catchY = floorY - 312f * scale;
         float bezelR = geo.lensRadius * 1.12f;
+        // 当双摄在右侧（右下/右上）时水平镜像向左飞扑；当双摄在左下时也从右侧开阔区蓄力起跳，彻底避开镜头！
+        boolean mirror = geo.cameraOnRight || geo.cameraOnBottom;
+        float dir = mirror ? -1f : 1f;
+        float enterX, launchX, landX, exitX, catchX, catchY, showcaseIconX, showcaseIconY;
+        float camAnchorX, camAnchorY, camEmitDx, camEmitDy;
+
+        if (!geo.cameraOnRight && !geo.cameraOnBottom) {
+            // 左上双摄（默认）
+            enterX = -145f * scale;
+            launchX = w * 0.23f;
+            landX = w * 0.675f;
+            exitX = w + 215f * scale;
+            catchX = w * 0.63f;
+            catchY = floorY - 312f * scale;
+            showcaseIconX = w * 0.42f;
+            showcaseIconY = floorY - 332f * scale;
+            camAnchorX = geo.cx2; camAnchorY = geo.cy2;
+            camEmitDx = bezelR * 0.75f; camEmitDy = bezelR * 0.50f;
+        } else if (geo.cameraOnRight && !geo.cameraOnBottom) {
+            // 右上双摄（横屏 270°）：镜像向左飞扑
+            enterX = w + 145f * scale;
+            launchX = w * 0.77f;
+            landX = w * 0.325f;
+            exitX = -215f * scale;
+            catchX = w * 0.37f;
+            catchY = floorY - 312f * scale;
+            showcaseIconX = w * 0.58f;
+            showcaseIconY = floorY - 332f * scale;
+            camAnchorX = geo.cx1; camAnchorY = geo.cy1;
+            camEmitDx = -bezelR * 0.75f; camEmitDy = bezelR * 0.50f;
+        } else if (geo.cameraOnRight) {
+            // 右下双摄（倒立 180°）：在左侧开阔区飞扑，图标从上镜向左上弹射并展示在镜头上方
+            enterX = w * 0.72f;
+            launchX = w * 0.56f;
+            landX = w * 0.28f;
+            exitX = -215f * scale;
+            catchX = w * 0.34f;
+            catchY = Math.min(floorY - 312f * scale, geo.cutoutTop - 110f * scale);
+            showcaseIconX = w * 0.64f;
+            showcaseIconY = Math.min(floorY - 360f * scale, geo.cutoutTop - 140f * scale);
+            camAnchorX = geo.cx1; camAnchorY = geo.cy1;
+            camEmitDx = -bezelR * 0.75f; camEmitDy = -bezelR * 0.45f;
+        } else {
+            // 左下双摄（横屏 90°）：从右侧开阔底边进场向左微扑并退出右侧，图标展示在左下镜头正上方
+            enterX = w + 145f * scale;
+            launchX = w * 0.88f;
+            landX = w * 0.72f;
+            exitX = w + 215f * scale;
+            catchX = w * 0.68f;
+            catchY = Math.min(floorY - 312f * scale, geo.cutoutTop - 110f * scale);
+            showcaseIconX = w * 0.40f;
+            showcaseIconY = Math.min(floorY - 340f * scale, geo.cutoutTop - 140f * scale);
+            camAnchorX = geo.cx2; camAnchorY = geo.cy2;
+            camEmitDx = bezelR * 0.75f; camEmitDy = -bezelR * 0.45f;
+        }
 
         drawFloorReflection(canvas, floorY, w, h, accent, env4(frame, 0f, 16f, 240f, 263f) * bright);
+        canvas.save();
+        clipOutDualCameras(canvas, geo, bezelR - 2f * scale);
 
-        // 下镜头弧光弹射涟漪
+        // 镜头弧光弹射涟漪
         if (showIcon && frame >= 2f && frame <= 32f) {
-            drawPulseRing(canvas, geo.cx2 + bezelR * 0.82f, geo.cy2 + bezelR * 0.56f,
+            drawPulseRing(canvas, camAnchorX + camEmitDx * 1.08f, camAnchorY + camEmitDy * 1.10f,
                     (frame - 2f) / 30f, accent, 105f * scale, bright);
         }
 
@@ -885,8 +1028,8 @@ public final class PetChoreographyRenderer {
         if (showIcon && frame < 67f) {
             drawFloatIcon = true;
             float lt = easeOutCubic(clamp01((frame - 2f) / 32f));
-            float sx = geo.cx2 + bezelR * 0.75f;
-            float sy = geo.cy2 + bezelR * 0.50f;
+            float sx = camAnchorX + camEmitDx;
+            float sy = camAnchorY + camEmitDy;
             floatIX = lerp(sx, catchX, lt);
             floatIY = lerp(sy, catchY, lt) - (float) Math.sin(lt * Math.PI) * 190f * scale
                     + (frame > 34f ? (float) Math.sin((frame - 34f) * 0.22f) * 12f * scale : 0f);
@@ -894,15 +1037,15 @@ public final class PetChoreographyRenderer {
             if (frame > 62f) {
                 floatISz = lerp(152f, 124f, (frame - 62f) / 4f) * scale;
             }
-            floatIRot = lerp(-26f, 4.5f, lt) + (frame > 34f ? (float) Math.sin((frame - 34f) * 0.18f) * 4.5f : 0f);
+            floatIRot = lerp(-26f * dir, 4.5f * dir, lt) + (frame > 34f ? (float) Math.sin((frame - 34f) * 0.18f) * 4.5f : 0f);
             floatIA = clamp01(frame / 8f) * bright;
         } else if (showIcon && frame >= 154f && frame < 236f) {
             drawFloatIcon = true;
             float fs = frame - 154f;
             float popS = springEval(fs, 11f, 175f, 0.75f);
             float exitFade = 1f - clamp01((frame - 216f) / 18f);
-            floatIX = lerp(landX + 20f * scale, w * 0.42f, popS);
-            floatIY = lerp(floorY - 155f * scale, floorY - 332f * scale, popS)
+            floatIX = lerp(landX + dir * 20f * scale, showcaseIconX, popS);
+            floatIY = lerp(floorY - 155f * scale, showcaseIconY, popS)
                     + (float) Math.sin(fs * 0.11f) * 10f * scale;
             floatISz = lerp(110f, 188f, popS) * scale * (0.35f + 0.65f * exitFade);
             floatIRot = (float) Math.sin(fs * 0.09f) * 3.5f;
@@ -910,9 +1053,9 @@ public final class PetChoreographyRenderer {
         }
 
         if (frame < 44f) {
-            // PHASE 1: 从左底滑出并四爪伏地深度蓄力（mini_17）
+            // PHASE 1: 滑出并四爪伏地深度蓄力（mini_17）
             float enterT = easeOutBack(clamp01((frame - 4f) / 20f));
-            float footX = lerp(-145f * scale, launchX, enterT);
+            float footX = lerp(enterX, launchX, enterT);
             float charge = easeInOutQuad(clamp01((frame - 24f) / 19f));
             float sq = 1f + charge * 0.18f;
             float shake = (frame >= 30f) ? (float) Math.sin(frame * 1.9f) * 3.5f * charge * scale : 0f;
@@ -920,13 +1063,13 @@ public final class PetChoreographyRenderer {
             drawFloorShadow(canvas, footX + shake, floorY, 138f * scale, 0f, accent, bright);
             if (frame >= 26f) {
                 float sp = (frame - 26f) / 18f;
-                drawStar(canvas, footX + 95f * scale, floorY - 220f * scale - sp * 20f * scale,
+                drawStar(canvas, footX + dir * 95f * scale, floorY - 220f * scale - sp * 20f * scale,
                         20f * (float) Math.sin(sp * Math.PI) * scale, 0xFFFFF5B8, bright, sp * 70f);
-                drawStar(canvas, footX + 130f * scale, floorY - 175f * scale,
+                drawStar(canvas, footX + dir * 130f * scale, floorY - 175f * scale,
                         14f * (float) Math.sin(sp * Math.PI) * scale, blendWhite(accent, 0.45f), bright, -sp * 58f);
             }
             drawMiniFootSprite(canvas, a.get("mini_17"), footX + shake, floorY, charScale,
-                    sq, -1.8f * charge, false, bright, null, null, null, accent, false);
+                    sq, -1.8f * dir * charge, mirror, bright, null, null, null, accent, false);
         } else if (frame < 78f) {
             // PHASE 2: 腾空飞扑（mini_18）+ 3 道半透明残影 + 速度线 + 半空精准扑住图标！
             float fl = frame - 44f;
@@ -934,9 +1077,9 @@ public final class PetChoreographyRenderer {
             float[] pos = leapArc(lt, launchX, floorY, landX, floorY, 390f * scale);
 
             if (fl < 22f) {
-                drawDustPuff(canvas, launchX - 35f * scale, floorY - 4f * scale, fl / 22f, -1f, accent, scale, bright);
+                drawDustPuff(canvas, launchX - dir * 35f * scale, floorY - 4f * scale, fl / 22f, -dir, accent, scale, bright);
             }
-            drawSpeedLines(canvas, pos[0] - 165f * scale, pos[1] - 165f * scale, -1f,
+            drawSpeedLines(canvas, pos[0] - dir * 165f * scale, pos[1] - 165f * scale, -dir,
                     0.78f * (float) Math.sin(lt * Math.PI) * bright, accent, fl / 14f, scale);
 
             for (int lag : new int[]{6, 4, 2}) {
@@ -944,7 +1087,7 @@ public final class PetChoreographyRenderer {
                     float[] gp = leapArc(Math.max(0f, (fl - lag) / 34f), launchX, floorY, landX, floorY, 390f * scale);
                     float gRot = clamp(gp[2] * 0.55f, -24f, 18f);
                     drawMiniFootSprite(canvas, a.get("mini_18"), gp[0], gp[1], charScale,
-                            0.90f, gRot, false, (0.22f - lag * 0.025f) * bright, null, null, null, accent, false);
+                            0.90f, gRot, mirror, (0.22f - lag * 0.025f) * bright, null, null, null, accent, false);
                 }
             }
 
@@ -952,19 +1095,19 @@ public final class PetChoreographyRenderer {
             float rot = clamp(pos[2] * 0.55f, -24f, 18f);
             float stretch = 0.88f + Math.abs(lt - 0.5f) * 0.14f;
             drawMiniFootSprite(canvas, a.get("mini_18"), pos[0], pos[1], charScale,
-                    stretch, rot, false, bright, null, null, null, accent, false);
+                    stretch, rot, mirror, bright, null, null, null, accent, false);
 
             if (showIcon && frame >= 67f) {
-                drawRealAppIcon(canvas, appIcon, accent, pos[0] + 204f * scale, pos[1] - 96f * scale,
-                        108f * scale, rot + 7f, 0.95f, bright);
-                drawPulseRing(canvas, pos[0] + 200f * scale, pos[1] - 96f * scale,
+                drawRealAppIcon(canvas, appIcon, accent, pos[0] + dir * 204f * scale, pos[1] - 96f * scale,
+                        108f * scale, rot + 7f * dir, 0.95f, bright);
+                drawPulseRing(canvas, pos[0] + dir * 200f * scale, pos[1] - 96f * scale,
                         Math.min(0.99f, (frame - 67f) / 18f), accent, 210f * scale, bright);
             }
         } else if (frame < 98f) {
             // PHASE 3: 实体底边框落地缓冲滑行（mini_19 + 双向尘烟 + 图标护在前爪正前方不挡脸）
             float fl = frame - 78f;
             float slideT = easeOutQuad(clamp01(fl / 14f));
-            float footX = landX + 32f * scale * slideT;
+            float footX = landX + dir * 32f * scale * slideT;
             float landS = springEval(fl, 9f, 220f, 0.68f);
             float sq = 1f + (1f - landS) * 0.18f;
 
@@ -974,17 +1117,17 @@ public final class PetChoreographyRenderer {
                 drawDustPuff(canvas, footX + 75f * scale, floorY - 4f * scale, dp, 1f, accent, scale, bright);
             }
             drawFloorShadow(canvas, footX, floorY, 150f * scale, 0f, accent, bright);
-            drawMiniFootSprite(canvas, a.get("mini_19"), footX, floorY, charScale, sq, 0f, false, bright,
+            drawMiniFootSprite(canvas, a.get("mini_19"), footX, floorY, charScale, sq, 0f, mirror, bright,
                     null, null, null, accent, false);
             if (showIcon) {
                 drawRealAppIcon(canvas, appIcon, accent,
-                        footX + 166f * scale, floorY - 62f * scale + (1f - landS) * 14f * scale,
-                        106f * scale, 6f * (1f - landS), 0.85f, bright);
+                        footX + dir * 166f * scale, floorY - 62f * scale + (1f - landS) * 14f * scale,
+                        106f * scale, 6f * dir * (1f - landS), 0.85f, bright);
             }
         } else if (frame < 154f) {
             // PHASE 4: 弹起双手抱牢图标闭眼满足笑（mini_16）
             float fl = frame - 98f;
-            float footX = landX + 32f * scale;
+            float footX = landX + dir * 32f * scale;
             float hop = (fl < 12f) ? (float) Math.sin((fl / 12f) * Math.PI) * 34f * scale : 0f;
             float sway = (fl >= 12f) ? (float) Math.sin((fl - 12f) * 0.14f) * 2.6f : 0f;
             float sq = (fl < 12f) ? 0.94f : 1f + (float) Math.sin((fl - 12f) * 0.24f) * 0.03f;
@@ -999,46 +1142,49 @@ public final class PetChoreographyRenderer {
                     appIcon, dynHug, a.get("mini_16_fg"), accent, showIcon);
             drawOrbitStars(canvas, footX, floorY - 265f * scale, 160f * scale, fl, accent, bright);
         } else if (frame < 210f) {
-            // PHASE 5: 开心招手（mini_06），图标悬浮左前方清晰展示
+            // PHASE 5: 开心招手（mini_06），图标悬浮前方清晰展示
             float fl = frame - 154f;
-            float footX = landX + 32f * scale;
+            float footX = landX + dir * 32f * scale;
             float hop = (fl < 14f) ? (float) Math.sin((fl / 14f) * Math.PI) * 50f * scale : 0f;
             float sq = (fl < 14f) ? 0.92f : 1f + (float) Math.sin((fl - 14f) * 0.16f) * 0.028f;
 
             if (showIcon && fl < 30f) {
-                drawPulseRing(canvas, w * 0.42f, floorY - 332f * scale, fl / 30f, accent, 230f * scale, bright);
+                drawPulseRing(canvas, showcaseIconX, showcaseIconY, fl / 30f, accent, 230f * scale, bright);
             }
             drawFloorShadow(canvas, footX, floorY, 134f * scale, hop, accent, bright);
             drawMiniFootSprite(canvas, a.get("mini_06"), footX, floorY - hop, charScale,
-                    sq, (float) Math.sin(fl * 0.12f) * 1.8f, false, bright, null, null, null, accent, false);
+                    sq, (float) Math.sin(fl * 0.12f) * 1.8f, mirror, bright, null, null, null, accent, false);
             if (showIcon) {
-                drawOrbitStars(canvas, w * 0.42f, floorY - 332f * scale, 122f * scale, fl, accent, bright);
+                drawOrbitStars(canvas, showcaseIconX, showcaseIconY, 122f * scale, fl, accent, bright);
             }
         } else {
-            // PHASE 6: 短蓄力（mini_17）→ 舒展猫跳跃出右边框消失（mini_18）
+            // PHASE 6: 短蓄力（mini_17）→ 舒展猫跳跃出开阔侧边框消失（mini_18）
             float fl = frame - 210f;
-            float startX = landX + 32f * scale;
+            float startX = landX + dir * 32f * scale;
+            boolean exitFlip = exitX < startX;
+            float exitDir = exitFlip ? -1f : 1f;
             if (fl < 16f) {
                 float charge = clamp01(fl / 15f);
                 drawFloorShadow(canvas, startX, floorY, 136f * scale, 0f, accent, bright);
                 drawMiniFootSprite(canvas, a.get("mini_17"), startX, floorY, charScale,
-                        1f + charge * 0.15f, 0f, false, bright, null, null, null, accent, false);
+                        1f + charge * 0.15f, 0f, exitFlip, bright, null, null, null, accent, false);
             } else {
                 float lf = fl - 16f;
                 float lt = easeInOutSin(clamp01(lf / 38f));
-                float[] pos = leapArc(lt, startX, floorY, w + 215f * scale, floorY - 80f * scale, 240f * scale);
+                float[] pos = leapArc(lt, startX, floorY, exitX, floorY - 80f * scale, 240f * scale);
                 if (lf < 18f) {
-                    drawDustPuff(canvas, startX - 30f * scale, floorY - 4f * scale, lf / 18f, -1f, accent, scale, bright);
+                    drawDustPuff(canvas, startX - exitDir * 30f * scale, floorY - 4f * scale, lf / 18f, -exitDir, accent, scale, bright);
                 }
                 drawFloorShadow(canvas, pos[0], floorY, 120f * scale, Math.max(0f, floorY - pos[1]), accent, bright);
                 drawMiniFootSprite(canvas, a.get("mini_18"), pos[0], pos[1], charScale,
-                        0.92f, clamp(pos[2] * 0.50f, -20f, 14f), false, bright, null, null, null, accent, false);
+                        0.92f, clamp(pos[2] * 0.50f, -20f, 14f), exitFlip, bright, null, null, null, accent, false);
             }
         }
 
         if (drawFloatIcon && floatIA > 0.01f) {
             drawRealAppIcon(canvas, appIcon, accent, floatIX, floatIY, floatISz, floatIRot, 0.85f, floatIA);
         }
+        canvas.restore();
     }
 
     // =========================================================================

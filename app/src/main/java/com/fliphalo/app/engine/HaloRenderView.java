@@ -166,7 +166,28 @@ public final class HaloRenderView extends View {
     }
 
     public void setUprightDegrees(int deg) {
-        this.uprightDegrees = deg;
+        int norm = ((deg % 360) + 360) % 360;
+        if (this.uprightDegrees != norm) {
+            this.uprightDegrees = norm;
+            invalidate();
+        }
+    }
+
+    private int resolveViewerCanvasRotation() {
+        if (miniPreviewMode) return 0;
+        int displayDeg = 0;
+        try {
+            android.view.Display disp = getDisplay();
+            if (disp != null) {
+                switch (disp.getRotation()) {
+                    case android.view.Surface.ROTATION_90: displayDeg = 90; break;
+                    case android.view.Surface.ROTATION_180: displayDeg = 180; break;
+                    case android.view.Surface.ROTATION_270: displayDeg = 270; break;
+                    default: displayDeg = 0; break;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return ((uprightDegrees - displayDeg) % 360 + 360) % 360;
     }
 
     /** 注入手机里真实的微信/QQ 图标，让设置页迷你预览也呈现 100% 真实手机图标 */
@@ -452,7 +473,24 @@ public final class HaloRenderView extends View {
             }
             if (!animDone) {
                 float progress = Math.min(1f, Math.max(0f, elapsed / (float) animDurationMs));
-                drawCharacterAnimation(canvas, geo, w, h, scale, progress);
+                int canvasRot = resolveViewerCanvasRotation();
+                int vw = (canvasRot == 90 || canvasRot == 270) ? h : w;
+                int vh = (canvasRot == 90 || canvasRot == 270) ? w : h;
+                float viewScale = Math.min(vw / CameraGeometry.REF_W, vh / CameraGeometry.REF_H);
+                CameraGeometry viewGeo = geo.rotatedForViewer(w, h, canvasRot);
+                canvas.save();
+                if (canvasRot == 180) {
+                    canvas.translate(w, h);
+                    canvas.rotate(180f);
+                } else if (canvasRot == 90) {
+                    canvas.translate(w, 0f);
+                    canvas.rotate(90f);
+                } else if (canvasRot == 270) {
+                    canvas.translate(0f, h);
+                    canvas.rotate(270f);
+                }
+                drawCharacterAnimation(canvas, viewGeo, vw, vh, viewScale, progress);
+                canvas.restore();
             }
         }
 
@@ -849,12 +887,9 @@ public final class HaloRenderView extends View {
 
         if (active == null || alpha <= 0.02f) return;
 
-        // 陀螺仪防颠倒旋转 + 横向镜像（使用正原点 [0, 0, sz, sz] 防止 Android 17 AnimatedImageDrawable 负边界裁切！）
+        // 横向镜像（画布已在 onDraw 统一旋转到观众正立视角，这里无需重复旋转）
         canvas.save();
         canvas.translate(curX, curY);
-        if (!miniPreviewMode && uprightDegrees != 0) {
-            canvas.rotate(-uprightDegrees);
-        }
         boolean flipX = movingBack ? !mirror : mirror;
         if (flipX) {
             canvas.scale(-1f, 1f);
@@ -903,9 +938,6 @@ public final class HaloRenderView extends View {
 
         canvas.save();
         canvas.translate(anchorX, anchorY);
-        if (!miniPreviewMode && uprightDegrees != 0) {
-            canvas.rotate(-uprightDegrees);
-        }
         canvas.rotate(tiltDeg);
 
         float finalAlpha = Math.max(0f, Math.min(1f, alpha)) * cfg.brightnessAlpha();

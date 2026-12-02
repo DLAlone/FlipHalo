@@ -36,6 +36,7 @@ public final class CameraGeometry {
     public final float cutoutRight;
     public final float cutoutBottom;
     public final boolean cameraOnRight;
+    public final boolean cameraOnBottom;
     public final boolean horizontalPair;
 
     private CameraGeometry(
@@ -43,7 +44,7 @@ public final class CameraGeometry {
             float cx2, float cy2,
             float lensRadius, float ringRadius,
             float cutoutLeft, float cutoutTop, float cutoutRight, float cutoutBottom,
-            boolean cameraOnRight, boolean horizontalPair) {
+            boolean cameraOnRight, boolean cameraOnBottom, boolean horizontalPair) {
         this.cx1 = cx1;
         this.cy1 = cy1;
         this.cx2 = cx2;
@@ -55,6 +56,7 @@ public final class CameraGeometry {
         this.cutoutRight = cutoutRight;
         this.cutoutBottom = cutoutBottom;
         this.cameraOnRight = cameraOnRight;
+        this.cameraOnBottom = cameraOnBottom;
         this.horizontalPair = horizontalPair;
     }
 
@@ -183,11 +185,77 @@ public final class CameraGeometry {
         float finalR = Math.max(minSafeR, Math.min(maxSafeR, targetR));
 
         boolean onRight = ((cx1 + cx2) * 0.5f) > (w * 0.5f);
+        boolean onBottom = ((cy1 + cy2) * 0.5f) > (h * 0.5f);
         return new CameraGeometry(
                 cx1, cy1, cx2, cy2,
                 lensR, finalR,
                 cL, cT, cR, cB,
-                onRight, horizPair);
+                onRight, onBottom, horizPair);
+    }
+
+    /**
+     * 将物理屏幕坐标系下的双摄几何，映射到“观众正立视角画布”（经 canvasRotDeg 顺时针旋转后的逻辑画布）。
+     * 这样角色永远对人眼正立，同时能精确感知物理双摄当前落在左上 / 右下 / 右上 / 左下哪一个角落。
+     */
+    public CameraGeometry rotatedForViewer(int rawW, int rawH, int canvasRotDeg) {
+        int rot = ((canvasRotDeg % 360) + 360) % 360;
+        if (rot == 0) return this;
+
+        float ncx1, ncy1, ncx2, ncy2;
+        float rL, rT, rR, rB;
+        float vw, vh;
+
+        if (rot == 180) {
+            vw = rawW;
+            vh = rawH;
+            ncx1 = rawW - cx1;
+            ncy1 = rawH - cy1;
+            ncx2 = rawW - cx2;
+            ncy2 = rawH - cy2;
+            rL = rawW - cutoutRight;
+            rT = rawH - cutoutBottom;
+            rR = rawW - cutoutLeft;
+            rB = rawH - cutoutTop;
+        } else if (rot == 90) {
+            // Canvas: translate(rawW, 0) + rotate(90) => dx = rawW - vy, dy = vx => vx = dy, vy = rawW - dx
+            vw = rawH;
+            vh = rawW;
+            ncx1 = cy1;
+            ncy1 = rawW - cx1;
+            ncx2 = cy2;
+            ncy2 = rawW - cx2;
+            rL = cutoutTop;
+            rT = rawW - cutoutRight;
+            rR = cutoutBottom;
+            rB = rawW - cutoutLeft;
+        } else {
+            // rot == 270: Canvas: translate(0, rawH) + rotate(270) => dx = vy, dy = rawH - vx => vx = rawH - dy, vy = dx
+            vw = rawH;
+            vh = rawW;
+            ncx1 = rawH - cy1;
+            ncy1 = cx1;
+            ncx2 = rawH - cy2;
+            ncy2 = cx2;
+            rL = rawH - cutoutBottom;
+            rT = cutoutLeft;
+            rR = rawH - cutoutTop;
+            rB = cutoutRight;
+        }
+
+        boolean horiz = Math.abs(ncx2 - ncx1) >= Math.abs(ncy2 - ncy1);
+        // 规范化镜头顺序：横排时保证 (cx1,cy1) 在左、(cx2,cy2) 在右；竖排时保证 (cx1,cy1) 在上、(cx2,cy2) 在下
+        if ((horiz && ncx1 > ncx2) || (!horiz && ncy1 > ncy2)) {
+            float tx = ncx1; ncx1 = ncx2; ncx2 = tx;
+            float ty = ncy1; ncy1 = ncy2; ncy2 = ty;
+        }
+
+        boolean onRight = ((ncx1 + ncx2) * 0.5f) > (vw * 0.5f);
+        boolean onBottom = ((ncy1 + ncy2) * 0.5f) > (vh * 0.5f);
+        return new CameraGeometry(
+                ncx1, ncy1, ncx2, ncy2,
+                lensRadius, ringRadius,
+                Math.min(rL, rR), Math.min(rT, rB), Math.max(rL, rR), Math.max(rT, rB),
+                onRight, onBottom, horiz);
     }
 
     private static Rect findDualCameraCutout(DisplayCutout cutout, int viewW, int viewH) {
