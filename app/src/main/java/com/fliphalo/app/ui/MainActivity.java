@@ -528,8 +528,7 @@ public final class MainActivity extends Activity {
         final TextView nightEndPill = new TextView(this);
         final Runnable refreshNightUi = () -> {
             nightStartPill.setText("开始  " + HaloConfig.formatMinutes(cfg.nightStartMinutes));
-            String endPrefix = (cfg.nightEndMinutes <= cfg.nightStartMinutes) ? "次日 " : "";
-            nightEndPill.setText("结束  " + endPrefix + HaloConfig.formatMinutes(cfg.nightEndMinutes));
+            nightEndPill.setText("结束  " + HaloConfig.formatMinutes(cfg.nightEndMinutes));
             nightTimeRow.setAlpha(cfg.nightModeEnabled ? 1f : 0.42f);
             nightStartPill.setEnabled(cfg.nightModeEnabled);
             nightEndPill.setEnabled(cfg.nightModeEnabled);
@@ -537,7 +536,7 @@ public final class MainActivity extends Activity {
 
         addSwitchRow(guardCard,
                 "夜间睡眠免打扰",
-                "在设定的睡眠时段内不弹出息屏动画，避免夜间睡觉误亮耗电（默认 23:00 - 次日 07:00）",
+                "在设定的睡眠时段内不弹出息屏动画，避免夜间睡觉误亮耗电（默认 23:00 - 07:00）",
                 cfg.nightModeEnabled,
                 checked -> {
                     cfg.nightModeEnabled = checked;
@@ -555,7 +554,6 @@ public final class MainActivity extends Activity {
             pill.setPadding(dp(12), dp(10), dp(12), dp(10));
             pill.setBackground(pillBg(dark ? 0xFF1F2433 : 0xFFF2F4F8, dark ? 0xFF333B52 : 0xFFDCE1EC, 12));
             LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (isStart) plp.rightMargin = dp(8); else plp.leftMargin = dp(8);
             pill.setLayoutParams(plp);
             pill.setOnClickListener(v -> {
                 int cur = isStart ? cfg.nightStartMinutes : cfg.nightEndMinutes;
@@ -572,6 +570,15 @@ public final class MainActivity extends Activity {
                 ).show();
             });
             nightTimeRow.addView(pill);
+            if (isStart) {
+                TextView dash = new TextView(this);
+                dash.setText("—");
+                dash.setTextSize(14f);
+                dash.setTextColor(cSub);
+                dash.setGravity(Gravity.CENTER);
+                dash.setPadding(dp(10), 0, dp(10), 0);
+                nightTimeRow.addView(dash);
+            }
         }
         refreshNightUi.run();
         guardCard.addView(nightTimeRow);
