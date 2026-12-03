@@ -510,13 +510,71 @@ public final class MainActivity extends Activity {
 
         addDivider(guardCard);
         addSwitchRow(guardCard,
-                "勿扰模式静默",
-                "开启系统勿扰或专注模式期间暂停外屏提醒",
+                "跟随系统勿扰模式",
+                "开启时系统处于勿扰或专注模式则暂停提醒；关闭后即使开启勿扰也正常播放动画",
                 cfg.dndSilence,
                 checked -> {
                     cfg.dndSilence = checked;
                     applyAndPreview();
                 });
+
+        addDivider(guardCard);
+        final LinearLayout nightTimeRow = new LinearLayout(this);
+        nightTimeRow.setOrientation(LinearLayout.HORIZONTAL);
+        nightTimeRow.setGravity(Gravity.CENTER_VERTICAL);
+        nightTimeRow.setPadding(0, dp(4), 0, dp(6));
+
+        final TextView nightStartPill = new TextView(this);
+        final TextView nightEndPill = new TextView(this);
+        final Runnable refreshNightUi = () -> {
+            nightStartPill.setText("开始  " + HaloConfig.formatMinutes(cfg.nightStartMinutes));
+            String endPrefix = (cfg.nightEndMinutes <= cfg.nightStartMinutes) ? "次日 " : "";
+            nightEndPill.setText("结束  " + endPrefix + HaloConfig.formatMinutes(cfg.nightEndMinutes));
+            nightTimeRow.setAlpha(cfg.nightModeEnabled ? 1f : 0.42f);
+            nightStartPill.setEnabled(cfg.nightModeEnabled);
+            nightEndPill.setEnabled(cfg.nightModeEnabled);
+        };
+
+        addSwitchRow(guardCard,
+                "夜间睡眠免打扰",
+                "在设定的睡眠时段内不弹出息屏动画，避免夜间睡觉误亮耗电（默认 23:00 - 次日 07:00）",
+                cfg.nightModeEnabled,
+                checked -> {
+                    cfg.nightModeEnabled = checked;
+                    refreshNightUi.run();
+                    applyAndPreview();
+                });
+
+        for (int idx = 0; idx < 2; idx++) {
+            final boolean isStart = (idx == 0);
+            TextView pill = isStart ? nightStartPill : nightEndPill;
+            pill.setTextSize(13f);
+            pill.setTypeface(null, Typeface.BOLD);
+            pill.setTextColor(cText);
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(dp(12), dp(10), dp(12), dp(10));
+            pill.setBackground(pillBg(dark ? 0xFF1F2433 : 0xFFF2F4F8, dark ? 0xFF333B52 : 0xFFDCE1EC, 12));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (isStart) plp.rightMargin = dp(8); else plp.leftMargin = dp(8);
+            pill.setLayoutParams(plp);
+            pill.setOnClickListener(v -> {
+                int cur = isStart ? cfg.nightStartMinutes : cfg.nightEndMinutes;
+                new android.app.TimePickerDialog(
+                        MainActivity.this,
+                        (picker, hourOfDay, minute) -> {
+                            int total = hourOfDay * 60 + minute;
+                            if (isStart) cfg.nightStartMinutes = total;
+                            else cfg.nightEndMinutes = total;
+                            refreshNightUi.run();
+                            applyAndPreview();
+                        },
+                        cur / 60, cur % 60, true
+                ).show();
+            });
+            nightTimeRow.addView(pill);
+        }
+        refreshNightUi.run();
+        guardCard.addView(nightTimeRow);
 
         addDivider(guardCard);
         addSwitchRow(guardCard,

@@ -85,10 +85,33 @@ public final class HaloConfig {
 
     public boolean pocketGuard = true;
     public boolean dndSilence = true;
+    public boolean nightModeEnabled = true;
+    /** 夜间睡眠免打扰开始时间（距 00:00 的分钟数，默认 23:00 = 1380） */
+    public int nightStartMinutes = 23 * 60;
+    /** 夜间睡眠免打扰结束时间（距 00:00 的分钟数，默认 07:00 = 420） */
+    public int nightEndMinutes = 7 * 60;
     public boolean followRotationLock = true;
 
     public boolean filterEnabled = false;
     public Set<String> allowedPackages = new LinkedHashSet<>();
+
+    public boolean isInNightWindow(int nowMinutes) {
+        if (!nightModeEnabled) return false;
+        int start = clamp(nightStartMinutes, 0, 1439);
+        int end = clamp(nightEndMinutes, 0, 1439);
+        if (start == end) return false;
+        int cur = ((nowMinutes % 1440) + 1440) % 1440;
+        if (start < end) {
+            return cur >= start && cur < end;
+        }
+        // 跨午夜时段（例如 23:00 ~ 次日 07:00）
+        return cur >= start || cur < end;
+    }
+
+    public static String formatMinutes(int minutes) {
+        int m = ((minutes % 1440) + 1440) % 1440;
+        return String.format(java.util.Locale.US, "%02d:%02d", m / 60, m % 60);
+    }
 
     public boolean isPackageAllowed(String pkg) {
         if (!filterEnabled) return true;
@@ -145,6 +168,9 @@ public final class HaloConfig {
             o.put("showAppIcon", showAppIcon);
             o.put("pocketGuard", pocketGuard);
             o.put("dndSilence", dndSilence);
+            o.put("nightModeEnabled", nightModeEnabled);
+            o.put("nightStartMinutes", nightStartMinutes);
+            o.put("nightEndMinutes", nightEndMinutes);
             o.put("followRotationLock", followRotationLock);
             o.put("filterEnabled", filterEnabled);
             JSONArray arr = new JSONArray();
@@ -181,6 +207,9 @@ public final class HaloConfig {
             c.showAppIcon = o.optBoolean("showAppIcon", true);
             c.pocketGuard = o.optBoolean("pocketGuard", true);
             c.dndSilence = o.optBoolean("dndSilence", true);
+            c.nightModeEnabled = o.optBoolean("nightModeEnabled", true);
+            c.nightStartMinutes = clamp(o.optInt("nightStartMinutes", 23 * 60), 0, 1439);
+            c.nightEndMinutes = clamp(o.optInt("nightEndMinutes", 7 * 60), 0, 1439);
             c.followRotationLock = o.optBoolean("followRotationLock", true);
             c.filterEnabled = o.optBoolean("filterEnabled", false);
             c.allowedPackages = new LinkedHashSet<>();

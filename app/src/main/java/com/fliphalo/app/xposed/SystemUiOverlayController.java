@@ -235,6 +235,16 @@ public final class SystemUiOverlayController {
             return;
         }
 
+        if (cfg.nightModeEnabled) {
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            int nowMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE);
+            if (cfg.isInNightWindow(nowMin)) {
+                XposedBridge.log(TAG + ": skip(night " + HaloConfig.formatMinutes(nowMin) + ") pkg=" + pkg);
+                releaseTriggerWakeLock();
+                return;
+            }
+        }
+
         if (!FoldedSensorGuard.isFolded(sysuiCtx)) {
             releaseTriggerWakeLock();
             return;
@@ -599,9 +609,14 @@ public final class SystemUiOverlayController {
             NotificationManager nm = (NotificationManager) sysuiCtx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
                 int f = nm.getCurrentInterruptionFilter();
-                return f != NotificationManager.INTERRUPTION_FILTER_ALL
-                        && f != NotificationManager.INTERRUPTION_FILTER_UNKNOWN;
+                if (f != NotificationManager.INTERRUPTION_FILTER_ALL
+                        && f != NotificationManager.INTERRUPTION_FILTER_UNKNOWN) {
+                    return true;
+                }
             }
+        } catch (Throwable ignored) {}
+        try {
+            return android.provider.Settings.Global.getInt(sysuiCtx.getContentResolver(), "zen_mode", 0) != 0;
         } catch (Throwable ignored) {}
         return false;
     }
