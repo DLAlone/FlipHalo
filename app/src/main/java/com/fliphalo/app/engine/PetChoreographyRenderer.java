@@ -136,11 +136,20 @@ public final class PetChoreographyRenderer {
         if ("HD_RIGHT_FLOAT".equals(choreo)) {
             return new String[]{"edge_right", "edge_right_peek", "edge_left", "edge_left_peek", "float", "greet_evening", "happy", "bye"};
         }
+        if ("HD_SIDE_SIGNATURE".equals(choreo)) {
+            return new String[]{"edge_right", "edge_right_peek", "edge_left", "edge_left_peek", "signature", "signature2", "happy", "bye"};
+        }
+        if ("HD_SWIM_GLIDE".equals(choreo)) {
+            return new String[]{"edge_right", "edge_right_peek", "edge_left", "edge_left_peek", "swim", "greet_evening", "happy", "bye"};
+        }
         if ("HD_BOTTOM_SEARCH".equals(choreo)) {
             return new String[]{"searching", "surprised", "asking", "proud", "bye"};
         }
         if ("HD_TOP_DROP".equals(choreo)) {
             return new String[]{"float", "pat", "hum", "happy", "bye"};
+        }
+        if ("HD_TOP_SWIM_DROP".equals(choreo)) {
+            return new String[]{"swim", "pat", "hum", "happy", "bye"};
         }
         if ("MINI_SPRINT_CARRY".equals(choreo)) {
             return new String[]{
@@ -156,6 +165,13 @@ public final class PetChoreographyRenderer {
             return new String[]{
                     "mini_17", "mini_18", "mini_19",
                     "mini_16_bg", "mini_16_fg", "mini_06"
+            };
+        }
+        if ("MINI_HOP_CATCH".equals(choreo)) {
+            return new String[]{
+                    "mini_03", "mini_04", "mini_05", "mini_06", "mini_15",
+                    "mini_17", "mini_18", "mini_19",
+                    "mini_16_bg", "mini_16_fg"
             };
         }
         // 默认 HD_CAMERA_LIFT
@@ -197,15 +213,23 @@ public final class PetChoreographyRenderer {
 
         if ("HD_RIGHT_FLOAT".equals(choreo)) {
             drawHdRightFloat(canvas, assets, geo, w, h, scale, t, activeColor, appIcon, showIcon, brightness);
+        } else if ("HD_SIDE_SIGNATURE".equals(choreo)) {
+            drawHdSideSignature(canvas, assets, geo, w, h, scale, t, activeColor, appIcon, showIcon, brightness);
+        } else if ("HD_SWIM_GLIDE".equals(choreo)) {
+            drawHdSwimGlide(canvas, assets, geo, w, h, scale, t, activeColor, appIcon, showIcon, brightness);
         } else if ("HD_BOTTOM_SEARCH".equals(choreo)) {
             drawHdBottomSearch(canvas, assets, geo, w, h, scale, t, activeColor, appIcon, showIcon, brightness);
         } else if ("HD_TOP_DROP".equals(choreo)) {
             drawHdTopDrop(canvas, assets, geo, w, h, scale, t, activeColor, appIcon, showIcon, brightness);
+        } else if ("HD_TOP_SWIM_DROP".equals(choreo)) {
+            drawHdTopSwimDrop(canvas, assets, geo, w, h, scale, t, activeColor, appIcon, showIcon, brightness);
         } else if ("MINI_SPRINT_CARRY".equals(choreo)) {
             boolean fromRight = "right_edge".equals(resolvedPos);
             drawMiniSprintCarry(canvas, assets, geo, w, h, scale, t, activeColor, appIcon, showIcon, brightness, fromRight);
         } else if ("CAT_POUNCE".equals(choreo)) {
             drawCatPounce(canvas, assets, geo, w, h, scale, t, activeColor, appIcon, showIcon, brightness);
+        } else if ("MINI_HOP_CATCH".equals(choreo)) {
+            drawMiniHopCatch(canvas, assets, geo, w, h, scale, t, activeColor, appIcon, showIcon, brightness);
         } else {
             drawHdCameraLift(canvas, assets, geo, w, h, scale, t, activeColor, appIcon, showIcon, brightness);
         }
@@ -1179,6 +1203,523 @@ public final class PetChoreographyRenderer {
                 drawMiniFootSprite(canvas, a.get("mini_18"), pos[0], pos[1], charScale,
                         0.92f, clamp(pos[2] * 0.50f, -20f, 14f), exitFlip, bright, null, null, null, accent, false);
             }
+        }
+
+        if (drawFloatIcon && floatIA > 0.01f) {
+            drawRealAppIcon(canvas, appIcon, accent, floatIX, floatIY, floatISz, floatIRot, 0.85f, floatIA);
+        }
+        canvas.restore();
+    }
+
+    // =========================================================================
+    // 动作 7：HD_SIDE_SIGNATURE（640px 超清 · 开阔侧边探头 + 角色专属招牌立绘送图标，严格 4 方位双摄避让）
+    // =========================================================================
+    private void drawHdSideSignature(
+            Canvas canvas, ChoreoAssets a, CameraGeometry geo,
+            int w, int h, float scale, float t,
+            int accent, Bitmap appIcon, boolean showIcon, float bright) {
+        float frame = t * 264f;
+        float hdScale = 0.90f * scale;
+        boolean useLeftEdge = geo.cameraOnRight;
+        float sideDir = useLeftEdge ? 1f : -1f;
+        float peekY = geo.cameraOnBottom ? (h * 0.44f) : (h * 0.58f);
+        float showCx = useLeftEdge ? (w * 0.36f) : (w * 0.64f);
+        float showBottomY = geo.cameraOnBottom ? (h * 0.82f) : (h * 0.88f);
+        float iconYBase = geo.cameraOnBottom
+                ? Math.min(showBottomY - 320f * scale, geo.cutoutTop - 135f * scale)
+                : (showBottomY - 335f * scale);
+
+        canvas.save();
+        clipOutDualCameras(canvas, geo, geo.lensRadius * 1.12f - 2f * scale);
+
+        if (frame < 46f) {
+            float s1 = springEval(Math.max(0f, frame - 2f), 12f, 155f, 0.8f);
+            if (frame < 24f) {
+                if (useLeftEdge) {
+                    float leftX = -lerp(210f * scale, 26f * scale, s1);
+                    drawEdgeAlignedSprite(canvas, a.get("edge_left"), leftX, peekY,
+                            0.86f * scale, 1f, lerp(-7f, 2.5f, s1), false, bright);
+                } else {
+                    float rightX = w + lerp(210f * scale, 26f * scale, s1);
+                    drawRightEdgeSprite(canvas, a.get("edge_right"), rightX, peekY,
+                            0.86f * scale, 1f, lerp(7f, -2.5f, s1), bright);
+                }
+            } else {
+                float s2 = springEval(frame - 24f, 11f, 190f, 0.72f);
+                if (useLeftEdge) {
+                    float leftX = -lerp(32f * scale, 8f * scale, s2);
+                    drawEdgeAlignedSprite(canvas, a.get("edge_left_peek"), leftX, peekY,
+                            0.88f * scale, 1f + (1f - s2) * 0.08f, lerp(1.5f, 4.5f, s2), false, bright);
+                } else {
+                    float rightX = w + lerp(32f * scale, 8f * scale, s2);
+                    drawRightEdgeSprite(canvas, a.get("edge_right_peek"), rightX, peekY,
+                            0.88f * scale, 1f + (1f - s2) * 0.08f, lerp(-1.5f, -4.5f, s2), bright);
+                }
+            }
+            if (frame >= 10f && frame <= 40f) {
+                float rimX = useLeftEdge ? (12f * scale) : (w - 12f * scale);
+                drawPulseRing(canvas, rimX, peekY - 30f * scale, (frame - 10f) / 30f, accent, 100f * scale, bright);
+            }
+        } else if (frame < 154f) {
+            float fl = frame - 46f;
+            float hopS = springEval(fl, 11f, 155f, 0.78f);
+            float startCx = useLeftEdge ? (105f * scale) : (w - 105f * scale);
+            float cx = lerp(startCx, showCx, hopS);
+            float hop = (fl < 18f) ? (float) Math.sin(clamp01(fl / 18f) * Math.PI) * 54f * scale : 0f;
+            float sq = (fl < 18f) ? 0.93f : 1f + (float) Math.sin((fl - 18f) * 0.11f) * 0.025f;
+            float sway = (float) Math.sin(fl * 0.09f) * 2.2f;
+
+            drawSoftAura(canvas, cx, showBottomY - 290f * scale, 355f * scale, accent, 0.24f * hopS * bright);
+            Bitmap sig = a.get("signature");
+            if (sig == null) sig = a.get("happy");
+            drawBottomCenteredSprite(canvas, sig, cx, showBottomY - hop, hdScale,
+                    sq, sway, false, bright, null, null, null, accent, false);
+
+            if (showIcon) {
+                float popS = springEval(Math.max(0f, fl - 8f), 11f, 175f, 0.72f);
+                float ix = clamp(cx + sideDir * lerp(55f, 265f, popS) * scale, 130f * scale, w - 130f * scale);
+                float iy = iconYBase + (float) Math.sin(fl * 0.11f - 0.8f) * 12f * scale;
+                float isz = lerp(42f, 180f, popS) * scale;
+                for (float trig : new float[]{12f, 54f}) {
+                    float rp = (fl - trig) / 34f;
+                    if (rp > 0f && rp < 1f) {
+                        drawPulseRing(canvas, ix, iy, rp, accent, 220f * scale, bright);
+                    }
+                }
+                drawRealAppIcon(canvas, appIcon, accent, ix, iy, isz,
+                        (float) Math.sin(fl * 0.09f) * 4.5f, 0.92f, bright);
+                drawOrbitStars(canvas, ix, iy, 124f * scale, fl, accent, bright * popS);
+            }
+        } else if (frame < 210f) {
+            float fl = frame - 154f;
+            float hop = (float) Math.sin(clamp01(fl / 14f) * Math.PI) * 38f * scale;
+            float sq = (fl < 14f) ? 0.93f : 1f + (float) Math.sin((fl - 14f) * 0.14f) * 0.025f;
+            Bitmap sig2 = a.get("signature2");
+            if (sig2 == null) sig2 = a.get("happy");
+
+            drawSoftAura(canvas, showCx, showBottomY - 290f * scale, 340f * scale, accent, 0.22f * bright);
+            drawBottomCenteredSprite(canvas, sig2, showCx, showBottomY - hop, hdScale,
+                    sq, (float) Math.sin(fl * 0.10f) * 2f, false, bright, null, null, null, accent, false);
+
+            if (showIcon) {
+                float ix = clamp(showCx + sideDir * 265f * scale, 130f * scale, w - 130f * scale);
+                float iy = iconYBase + (float) Math.sin(fl * 0.11f) * 10f * scale;
+                if (fl < 28f) {
+                    drawPulseRing(canvas, ix, iy, fl / 28f, accent, 215f * scale, bright);
+                }
+                drawRealAppIcon(canvas, appIcon, accent, ix, iy, 182f * scale,
+                        (float) Math.sin(fl * 0.09f) * 4.5f, 0.92f, bright);
+                drawOrbitStars(canvas, ix, iy, 126f * scale, fl + 90f, accent, bright);
+            }
+        } else {
+            float fl = frame - 210f;
+            float slideT = easeInOutCubic(clamp01((fl - 10f) / 42f));
+            float exitX = useLeftEdge ? (-250f * scale) : (w + 250f * scale);
+            float cx = lerp(showCx, exitX, slideT);
+            float alpha = (1f - clamp01((fl - 40f) / 14f)) * bright;
+
+            drawBottomCenteredSprite(canvas, a.get("bye"), cx, showBottomY, hdScale,
+                    1f, -sideDir * 3f * slideT, useLeftEdge, alpha, null, null, null, accent, false);
+
+            if (showIcon) {
+                float fade = 1f - clamp01(fl / 22f);
+                if (fade > 0.01f) {
+                    float ix = lerp(clamp(showCx + sideDir * 265f * scale, 130f * scale, w - 130f * scale),
+                            showCx + sideDir * 40f * scale, 1f - fade);
+                    drawRealAppIcon(canvas, appIcon, accent, ix, iconYBase,
+                            182f * scale * (0.25f + 0.75f * fade), (1f - fade) * 25f, 0.6f, fade * bright);
+                }
+            }
+        }
+        canvas.restore();
+    }
+
+    // =========================================================================
+    // 动作 8：HD_SWIM_GLIDE（DeepSeek 专属 · 开阔侧边鲸鱼娘半空游曳吐泡送图标）
+    // =========================================================================
+    private void drawHdSwimGlide(
+            Canvas canvas, ChoreoAssets a, CameraGeometry geo,
+            int w, int h, float scale, float t,
+            int accent, Bitmap appIcon, boolean showIcon, float bright) {
+        float frame = t * 264f;
+        float hdScale = 0.90f * scale;
+        boolean useLeftEdge = geo.cameraOnRight;
+        float sideDir = useLeftEdge ? 1f : -1f;
+        float peekY = geo.cameraOnBottom ? (h * 0.44f) : (h * 0.58f);
+        float showCx = useLeftEdge ? (w * 0.37f) : (w * 0.63f);
+        float showCy = geo.cameraOnBottom ? (h * 0.48f) : (h * 0.59f);
+        float iconYBase = geo.cameraOnBottom
+                ? Math.min(showCy - 45f * scale, geo.cutoutTop - 135f * scale)
+                : (showCy - 45f * scale);
+
+        canvas.save();
+        clipOutDualCameras(canvas, geo, geo.lensRadius * 1.12f - 2f * scale);
+
+        if (frame < 46f) {
+            float s1 = springEval(Math.max(0f, frame - 2f), 12f, 155f, 0.8f);
+            if (frame < 24f) {
+                if (useLeftEdge) {
+                    drawEdgeAlignedSprite(canvas, a.get("edge_left"), -lerp(210f * scale, 26f * scale, s1), peekY,
+                            0.86f * scale, 1f, lerp(-7f, 2.5f, s1), false, bright);
+                } else {
+                    drawRightEdgeSprite(canvas, a.get("edge_right"), w + lerp(210f * scale, 26f * scale, s1), peekY,
+                            0.86f * scale, 1f, lerp(7f, -2.5f, s1), bright);
+                }
+            } else {
+                float s2 = springEval(frame - 24f, 11f, 190f, 0.72f);
+                if (useLeftEdge) {
+                    drawEdgeAlignedSprite(canvas, a.get("edge_left_peek"), -lerp(32f * scale, 8f * scale, s2), peekY,
+                            0.88f * scale, 1f + (1f - s2) * 0.08f, lerp(1.5f, 4.5f, s2), false, bright);
+                } else {
+                    drawRightEdgeSprite(canvas, a.get("edge_right_peek"), w + lerp(32f * scale, 8f * scale, s2), peekY,
+                            0.88f * scale, 1f + (1f - s2) * 0.08f, lerp(-1.5f, -4.5f, s2), bright);
+                }
+            }
+        } else if (frame < 154f) {
+            float fl = frame - 46f;
+            float glideS = springEval(fl, 13f, 115f, 0.9f);
+            float startCx = useLeftEdge ? (110f * scale) : (w - 110f * scale);
+            float cx = lerp(startCx, showCx, glideS);
+            float swimY = (float) Math.sin(fl * 0.11f) * 28f * scale;
+            float cy = lerp(peekY + 30f * scale, showCy, glideS) + swimY;
+            float tilt = (float) Math.cos(fl * 0.11f) * 6.5f + lerp(sideDir * 10f, 0f, glideS);
+
+            drawSoftAura(canvas, cx, cy, 360f * scale, accent, 0.24f * glideS * bright);
+
+            // 鲸鱼游曳气泡拖尾
+            for (int i = 0; i < 5; i++) {
+                float p = ((fl * 0.028f) + i * 0.2f) % 1f;
+                float bx = cx - sideDir * (100f + p * 190f) * scale;
+                float by = cy + (float) Math.sin(p * 6f + i * 1.4f) * 50f * scale - p * 95f * scale;
+                float br = (10f + (i % 3) * 5f) * (1f - p * 0.4f) * scale;
+                strokePaint.setColor(withAlpha(blendWhite(accent, 0.55f), (1f - p) * 0.78f * bright));
+                strokePaint.setStrokeWidth(2.6f * scale);
+                canvas.drawCircle(bx, by, br, strokePaint);
+            }
+
+            drawCenteredSprite(canvas, a.get("swim"), cx, cy, hdScale,
+                    1f + (float) Math.sin(fl * 0.12f) * 0.03f, tilt, useLeftEdge, bright);
+
+            if (showIcon) {
+                float popS = springEval(Math.max(0f, fl - 8f), 11f, 175f, 0.72f);
+                float ix = clamp(cx + sideDir * lerp(60f, 255f, popS) * scale, 130f * scale, w - 130f * scale);
+                float iy = iconYBase + (float) Math.sin(fl * 0.11f - 0.8f) * 14f * scale;
+                float isz = lerp(42f, 178f, popS) * scale;
+                for (float trig : new float[]{14f, 56f}) {
+                    float rp = (fl - trig) / 34f;
+                    if (rp > 0f && rp < 1f) {
+                        drawPulseRing(canvas, ix, iy, rp, accent, 220f * scale, bright);
+                    }
+                }
+                drawRealAppIcon(canvas, appIcon, accent, ix, iy, isz,
+                        (float) Math.sin(fl * 0.09f) * 5f, 0.9f, bright);
+                drawOrbitStars(canvas, ix, iy, 122f * scale, fl, accent, bright * popS);
+            }
+        } else if (frame < 210f) {
+            float fl = frame - 154f;
+            float hop = (float) Math.sin(clamp01(fl / 14f) * Math.PI) * 36f * scale;
+            float bottomY = showCy + 285f * scale;
+            float sq = (fl < 14f) ? 0.93f : 1f + (float) Math.sin((fl - 14f) * 0.14f) * 0.026f;
+            Bitmap sp2 = a.get("greet_evening");
+            if (sp2 == null) sp2 = a.get("happy");
+
+            drawSoftAura(canvas, showCx, showCy, 340f * scale, accent, 0.22f * bright);
+            drawBottomCenteredSprite(canvas, sp2, showCx, bottomY - hop, hdScale,
+                    sq, (float) Math.sin(fl * 0.1f) * 2f, false, bright, null, null, null, accent, false);
+
+            if (showIcon) {
+                float ix = clamp(showCx + sideDir * 255f * scale, 130f * scale, w - 130f * scale);
+                float iy = iconYBase + (float) Math.sin(fl * 0.11f) * 10f * scale;
+                drawRealAppIcon(canvas, appIcon, accent, ix, iy, 182f * scale,
+                        (float) Math.sin(fl * 0.09f) * 4.5f, 0.92f, bright);
+                drawOrbitStars(canvas, ix, iy, 126f * scale, fl + 90f, accent, bright);
+            }
+        } else {
+            float fl = frame - 210f;
+            float slideT = easeInOutCubic(clamp01((fl - 10f) / 42f));
+            float exitX = useLeftEdge ? (-250f * scale) : (w + 250f * scale);
+            float cx = lerp(showCx, exitX, slideT);
+            float bottomY = showCy + 285f * scale - (float) Math.sin(fl * 0.12f) * 14f * scale;
+            float alpha = (1f - clamp01((fl - 40f) / 14f)) * bright;
+            drawBottomCenteredSprite(canvas, a.get("bye"), cx, bottomY, hdScale,
+                    1f, -sideDir * 3f * slideT, useLeftEdge, alpha, null, null, null, accent, false);
+            if (showIcon) {
+                float fade = 1f - clamp01(fl / 22f);
+                if (fade > 0.01f) {
+                    float ix = lerp(clamp(showCx + sideDir * 255f * scale, 130f * scale, w - 130f * scale),
+                            showCx + sideDir * 40f * scale, 1f - fade);
+                    drawRealAppIcon(canvas, appIcon, accent, ix, iconYBase,
+                            182f * scale * (0.25f + 0.75f * fade), (1f - fade) * 25f, 0.6f, fade * bright);
+                }
+            }
+        }
+        canvas.restore();
+    }
+
+    // =========================================================================
+    // 动作 9：HD_TOP_SWIM_DROP（DeepSeek 专属 · 顶边轻潜空降 + 甜笑献图标）
+    // =========================================================================
+    private void drawHdTopSwimDrop(
+            Canvas canvas, ChoreoAssets a, CameraGeometry geo,
+            int w, int h, float scale, float t,
+            int accent, Bitmap appIcon, boolean showIcon, float bright) {
+        float frame = t * 264f;
+        float hdScale = 0.90f * scale;
+        float dropCx = geo.cameraOnRight ? (w * 0.36f) : (geo.cameraOnBottom ? w * 0.74f : w * 0.68f);
+        float iconSideDir = geo.cameraOnRight ? 1f : -1f;
+        float landBottomY = geo.cameraOnBottom ? (h * 0.88f) : (h * 0.78f);
+        float iconRestY = geo.cameraOnBottom
+                ? Math.min(landBottomY - 285f * scale, geo.cutoutTop - 135f * scale)
+                : (landBottomY - 285f * scale);
+
+        canvas.save();
+        clipOutDualCameras(canvas, geo, geo.lensRadius * 1.12f - 2f * scale);
+
+        if (frame < 68f) {
+            float dropT = easeOutCubic(clamp01(frame / 62f));
+            float cy = lerp(-260f * scale, landBottomY - 310f * scale, dropT);
+            float swayX = (float) Math.sin(dropT * Math.PI * 2.2f) * 44f * scale * (1f - dropT * 0.55f);
+            float tilt = (float) Math.cos(dropT * Math.PI * 2.2f) * 7f * (1f - dropT * 0.5f);
+
+            for (int i = 0; i < 5; i++) {
+                float p = ((frame * 0.03f) + i * 0.2f) % 1f;
+                float bx = dropCx + swayX + (float) Math.sin(i * 2.3f) * 105f * scale;
+                float by = cy - (70f + p * 240f) * scale;
+                strokePaint.setColor(withAlpha(blendWhite(accent, 0.55f), (1f - p) * 0.75f * bright));
+                strokePaint.setStrokeWidth(2.6f * scale);
+                canvas.drawCircle(bx, by, (10f + (i % 3) * 4f) * (1f - p * 0.4f) * scale, strokePaint);
+            }
+
+            drawCenteredSprite(canvas, a.get("swim"), dropCx + swayX, cy, hdScale,
+                    0.96f + dropT * 0.04f, tilt, false, bright);
+
+            if (showIcon) {
+                float ix = clamp(dropCx + swayX + iconSideDir * lerp(90f, 260f, dropT) * scale, 130f * scale, w - 130f * scale);
+                drawRealAppIcon(canvas, appIcon, accent, ix, cy + 30f * scale,
+                        lerp(64f, 178f, dropT) * scale, tilt * 0.7f, 0.8f, bright);
+            }
+        } else if (frame < 154f) {
+            float fl = frame - 68f;
+            float landS = springEval(fl, 10f, 200f, 0.72f);
+            float sq = (fl < 22f) ? 1f + (1f - landS) * 0.14f : 1f + (float) Math.sin(fl * 0.12f) * 0.025f;
+            float sway = (float) Math.sin(fl * 0.10f) * 2.4f;
+            Bitmap spr = (fl < 42f) ? a.get("pat") : a.get("hum");
+            if (spr == null) spr = a.get("happy");
+
+            drawSoftAura(canvas, dropCx, landBottomY - 300f * scale, 350f * scale, accent, 0.22f * bright);
+            drawBottomCenteredSprite(canvas, spr, dropCx, landBottomY, hdScale,
+                    sq, sway, false, bright, null, null, null, accent, false);
+
+            if (showIcon) {
+                float ix = clamp(dropCx + iconSideDir * 265f * scale, 130f * scale, w - 130f * scale);
+                float iy = iconRestY + (float) Math.sin(fl * 0.11f) * 11f * scale;
+                for (float trig : new float[]{4f, 44f}) {
+                    float rp = (fl - trig) / 34f;
+                    if (rp > 0f && rp < 1f) drawPulseRing(canvas, ix, iy, rp, accent, 225f * scale, bright);
+                }
+                drawRealAppIcon(canvas, appIcon, accent, ix, iy, 184f * scale,
+                        (float) Math.sin(fl * 0.09f) * 4.5f, 0.92f, bright);
+                drawOrbitStars(canvas, ix, iy, 128f * scale, fl, accent, bright);
+            }
+        } else if (frame < 208f) {
+            float fl = frame - 154f;
+            float hop = (float) Math.sin(clamp01(fl / 14f) * Math.PI) * 46f * scale;
+            float sq = (fl < 14f) ? 0.92f : 1f + (float) Math.sin((fl - 14f) * 0.16f) * 0.028f;
+            drawBottomCenteredSprite(canvas, a.get("happy"), dropCx, landBottomY - hop, hdScale,
+                    sq, (float) Math.sin(fl * 0.11f) * 2f, false, bright, null, null, null, accent, false);
+            if (showIcon) {
+                float ix = clamp(dropCx + iconSideDir * 265f * scale, 130f * scale, w - 130f * scale);
+                float iy = iconRestY + (float) Math.sin((fl + 86f) * 0.11f) * 11f * scale;
+                drawRealAppIcon(canvas, appIcon, accent, ix, iy, 184f * scale,
+                        (float) Math.sin((fl + 86f) * 0.09f) * 4.5f, 0.92f, bright);
+                drawOrbitStars(canvas, ix, iy, 128f * scale, fl + 86f, accent, bright);
+            }
+        } else {
+            float fl = frame - 208f;
+            float upT = easeInOutCubic(clamp01((fl - 12f) / 42f));
+            float by = lerp(landBottomY, -120f * scale, upT);
+            float alpha = (1f - clamp01((fl - 40f) / 14f)) * bright;
+            drawBottomCenteredSprite(canvas, a.get("bye"), dropCx, by, hdScale * (1f - upT * 0.08f),
+                    1f, (float) Math.sin(fl * 0.22f) * 2.2f, false, alpha, null, null, null, accent, false);
+            if (showIcon) {
+                float fade = 1f - clamp01(fl / 22f);
+                if (fade > 0.01f) {
+                    float ix = lerp(clamp(dropCx + iconSideDir * 265f * scale, 130f * scale, w - 130f * scale), dropCx, 1f - fade);
+                    float iy = lerp(iconRestY, iconRestY - 135f * scale, 1f - fade);
+                    drawRealAppIcon(canvas, appIcon, accent, ix, iy,
+                            184f * scale * (0.25f + 0.75f * fade), (1f - fade) * 26f, 0.6f, fade * bright);
+                }
+            }
+        }
+        canvas.restore();
+    }
+
+    // =========================================================================
+    // 动作 10：MINI_HOP_CATCH（4× AI 超清 544×592 0.76x 降绘 · 迷你萌宠雀跃连跳接图标，严格 4 方位避让）
+    // =========================================================================
+    private void drawMiniHopCatch(
+            Canvas canvas, ChoreoAssets a, CameraGeometry geo,
+            int w, int h, float scale, float t,
+            int accent, Bitmap appIcon, boolean showIcon, float bright) {
+        float frame = t * 264f;
+        float floorY = h - 38f * scale;
+        float charScale = 0.76f * scale;
+        float bezelR = geo.lensRadius * 1.12f;
+        boolean mirror = geo.cameraOnRight || geo.cameraOnBottom;
+        float dir = mirror ? -1f : 1f;
+        float enterX, hopStartX, landX, exitX, catchX, catchY, showcaseIconX, showcaseIconY;
+        float camAnchorX, camAnchorY, camEmitDx, camEmitDy;
+
+        if (!geo.cameraOnRight && !geo.cameraOnBottom) {
+            enterX = -150f * scale;
+            hopStartX = w * 0.30f;
+            landX = w * 0.66f;
+            exitX = w + 185f * scale;
+            catchX = w * 0.64f;
+            catchY = floorY - 305f * scale;
+            showcaseIconX = w * 0.40f;
+            showcaseIconY = floorY - 330f * scale;
+            camAnchorX = geo.cx2; camAnchorY = geo.cy2;
+            camEmitDx = bezelR * 0.75f; camEmitDy = bezelR * 0.50f;
+        } else if (geo.cameraOnRight && !geo.cameraOnBottom) {
+            enterX = w + 150f * scale;
+            hopStartX = w * 0.70f;
+            landX = w * 0.34f;
+            exitX = -185f * scale;
+            catchX = w * 0.36f;
+            catchY = floorY - 305f * scale;
+            showcaseIconX = w * 0.60f;
+            showcaseIconY = floorY - 330f * scale;
+            camAnchorX = geo.cx1; camAnchorY = geo.cy1;
+            camEmitDx = -bezelR * 0.75f; camEmitDy = bezelR * 0.50f;
+        } else if (geo.cameraOnRight) {
+            enterX = -150f * scale;
+            hopStartX = w * 0.24f;
+            landX = w * 0.34f;
+            exitX = -185f * scale;
+            catchX = w * 0.36f;
+            catchY = Math.min(floorY - 305f * scale, geo.cutoutTop - 110f * scale);
+            showcaseIconX = w * 0.64f;
+            showcaseIconY = Math.min(floorY - 355f * scale, geo.cutoutTop - 140f * scale);
+            camAnchorX = geo.cx1; camAnchorY = geo.cy1;
+            camEmitDx = -bezelR * 0.75f; camEmitDy = -bezelR * 0.45f;
+        } else {
+            enterX = w + 150f * scale;
+            hopStartX = w * 0.84f;
+            landX = w * 0.72f;
+            exitX = w + 185f * scale;
+            catchX = w * 0.70f;
+            catchY = Math.min(floorY - 305f * scale, geo.cutoutTop - 110f * scale);
+            showcaseIconX = w * 0.40f;
+            showcaseIconY = Math.min(floorY - 340f * scale, geo.cutoutTop - 140f * scale);
+            camAnchorX = geo.cx2; camAnchorY = geo.cy2;
+            camEmitDx = bezelR * 0.75f; camEmitDy = -bezelR * 0.45f;
+        }
+
+        drawFloorReflection(canvas, floorY, w, h, accent, env4(frame, 0f, 16f, 240f, 263f) * bright);
+        canvas.save();
+        clipOutDualCameras(canvas, geo, bezelR - 2f * scale);
+
+        if (showIcon && frame >= 2f && frame <= 32f) {
+            drawPulseRing(canvas, camAnchorX + camEmitDx * 1.08f, camAnchorY + camEmitDy * 1.10f,
+                    (frame - 2f) / 30f, accent, 105f * scale, bright);
+        }
+
+        // 镜头弹射 & 展示中的悬浮图标
+        boolean drawFloatIcon = false;
+        float floatIX = catchX, floatIY = catchY, floatISz = 152f * scale, floatIRot = 0f, floatIA = bright;
+        if (showIcon && frame < 86f) {
+            drawFloatIcon = true;
+            float lt = easeOutCubic(clamp01((frame - 2f) / 34f));
+            float sx = camAnchorX + camEmitDx;
+            float sy = camAnchorY + camEmitDy;
+            floatIX = lerp(sx, catchX, lt);
+            floatIY = lerp(sy, catchY, lt) - (float) Math.sin(lt * Math.PI) * 180f * scale
+                    + (frame > 36f ? (float) Math.sin((frame - 36f) * 0.22f) * 12f * scale : 0f);
+            floatISz = lerp(34f, 152f, clamp01((frame - 2f) / 22f)) * scale;
+            floatIRot = lerp(-24f * dir, 4f * dir, lt);
+            floatIA = clamp01(frame / 8f) * bright;
+        } else if (showIcon && frame >= 158f && frame < 236f) {
+            drawFloatIcon = true;
+            float fs = frame - 158f;
+            float popS = springEval(fs, 11f, 175f, 0.75f);
+            float exitFade = 1f - clamp01((frame - 216f) / 18f);
+            floatIX = lerp(landX, showcaseIconX, popS);
+            floatIY = lerp(floorY - 160f * scale, showcaseIconY, popS)
+                    + (float) Math.sin(fs * 0.11f) * 10f * scale;
+            floatISz = lerp(110f, 188f, popS) * scale * (0.35f + 0.65f * exitFade);
+            floatIRot = (float) Math.sin(fs * 0.09f) * 4f;
+            floatIA = exitFade * bright;
+        }
+
+        if (frame < 50f) {
+            // PHASE 1: 小跑入场
+            float rt = easeOutCubic(clamp01(frame / 48f));
+            float footX = lerp(enterX, hopStartX, rt);
+            float stepP = (frame / 14f) * (float) (Math.PI * 2.0);
+            float bounce = Math.abs((float) Math.sin(stepP));
+            int rIdx = ((int) (frame / 5f)) % 3;
+            String rk = (rIdx == 0) ? "mini_03" : (rIdx == 1 ? "mini_04" : "mini_05");
+            boolean faceLeft = hopStartX < enterX;
+            drawFloorShadow(canvas, footX, floorY, 122f * scale, bounce * 22f * scale, accent, bright);
+            drawMiniFootSprite(canvas, a.get(rk), footX, floorY - bounce * 22f * scale, charScale,
+                    1f + (0.5f - bounce) * 0.10f, 0f, faceLeft, bright, null, null, null, accent, false);
+        } else if (frame < 88f) {
+            // PHASE 2: 雀跃高跳接图标（mini_17 起跳 → mini_18 滞空 → mini_19 欢呼接住）
+            float fl = frame - 50f;
+            float jt = clamp01(fl / 36f);
+            float footX = lerp(hopStartX, landX, easeInOutSin(jt));
+            float arcH = (float) Math.sin(jt * Math.PI) * 195f * scale;
+            String key = (fl < 11f) ? "mini_17" : (fl < 25f ? "mini_18" : "mini_19");
+            boolean faceLeft = landX < hopStartX;
+            drawFloorShadow(canvas, footX, floorY, 125f * scale, arcH, accent, bright);
+            drawMiniFootSprite(canvas, a.get(key), footX, floorY - arcH, charScale,
+                    fl < 11f ? 1.08f : 0.94f, (float) Math.sin(jt * Math.PI) * (faceLeft ? -5f : 5f),
+                    faceLeft, bright, null, null, null, accent, false);
+        } else if (frame < 158f) {
+            // PHASE 3: 落地抱紧图标甜笑（mini_16_bg）
+            float fl = frame - 88f;
+            float hop = (fl < 12f) ? (float) Math.sin((fl / 12f) * Math.PI) * 30f * scale : 0f;
+            float sq = (fl < 12f) ? 1.08f : 1f + (float) Math.sin((fl - 12f) * 0.2f) * 0.03f;
+            float sway = (fl >= 12f) ? (float) Math.sin((fl - 12f) * 0.14f) * 2.4f : 0f;
+            if (showIcon && fl < 32f) {
+                drawPulseRing(canvas, landX, floorY - 155f * scale, fl / 32f, accent, 215f * scale, bright);
+            }
+            drawFloorShadow(canvas, landX, floorY, 134f * scale, hop, accent, bright);
+            IconAnchor dynHug = new IconAnchor(a.hug16Anchor.cx, a.hug16Anchor.cy,
+                    a.hug16Anchor.size + (float) Math.sin(fl * 0.16f) * 5f, 0f);
+            drawMiniFootSprite(canvas, a.get("mini_16_bg"), landX, floorY - hop, charScale, sq, sway, false, bright,
+                    appIcon, dynHug, a.get("mini_16_fg"), accent, showIcon);
+            drawOrbitStars(canvas, landX, floorY - 260f * scale, 155f * scale, fl, accent, bright);
+        } else if (frame < 214f) {
+            // PHASE 4: 招手（mini_06）→ 指向悬浮图标（mini_15）
+            float fl = frame - 158f;
+            boolean pointing = fl >= 26f;
+            float hop = (fl < 14f) ? (float) Math.sin((fl / 14f) * Math.PI) * 44f * scale : 0f;
+            if (showIcon && fl < 30f) {
+                drawPulseRing(canvas, showcaseIconX, showcaseIconY, fl / 30f, accent, 225f * scale, bright);
+            }
+            drawFloorShadow(canvas, landX, floorY, 132f * scale, hop, accent, bright);
+            boolean faceRight = showcaseIconX > landX;
+            drawMiniFootSprite(canvas, a.get(pointing ? "mini_15" : "mini_06"), landX, floorY - hop, charScale,
+                    1f + (float) Math.sin(fl * 0.14f) * 0.025f, (float) Math.sin(fl * 0.11f) * 1.8f,
+                    faceRight, bright, null, null, null, accent, false);
+            if (showIcon) {
+                drawOrbitStars(canvas, showcaseIconX, showcaseIconY, 122f * scale, fl, accent, bright);
+            }
+        } else {
+            // PHASE 5: 轻快小跑退场
+            float fl = frame - 214f;
+            float rt = easeInOutSin(clamp01(fl / 48f));
+            float footX = lerp(landX, exitX, rt);
+            float stepP = (fl / 15f) * (float) (Math.PI * 2.0);
+            float bounce = Math.abs((float) Math.sin(stepP));
+            int rIdx = ((int) (fl / 5f)) % 3;
+            String rk = (rIdx == 0) ? "mini_03" : (rIdx == 1 ? "mini_04" : "mini_05");
+            boolean faceLeft = exitX < landX;
+            drawFloorShadow(canvas, footX, floorY, 120f * scale, bounce * 20f * scale, accent, bright);
+            drawMiniFootSprite(canvas, a.get(rk), footX, floorY - bounce * 20f * scale, charScale,
+                    1f + (0.5f - bounce) * 0.09f, 0f, faceLeft, bright, null, null, null, accent, false);
         }
 
         if (drawFloatIcon && floatIA > 0.01f) {

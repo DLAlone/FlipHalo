@@ -94,5 +94,8 @@
         "left_edge"
       ]
     }
-  ]
+  ],
+  "roleId": "gemini",
+  "roleName": "Gemini",
+  "skinName": "魔术师"
 }

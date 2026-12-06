@@ -44,7 +44,22 @@ public final class CharacterPackManager {
     /** 内置已知超清角色皮肤 ID 列表（ClassLoader 模式下即使不列举 Zip 目录也能 100% 精准命中） */
     private static final String[] BUILTIN_PACK_IDS = {
             "gemini_star",
-            "gemini_magician"
+            "gemini_magician",
+            "claude",
+            "claude_saint",
+            "deepseek",
+            "deepseek_hoodie",
+            "deepseek_knit",
+            "deepseek_pajamas",
+            "deepseek_winter",
+            "gpt",
+            "gpt_astra",
+            "gpt_onesie",
+            "grok",
+            "qwen",
+            "kimi",
+            "doubao",
+            "glm"
     };
 
     private static volatile String sModuleApkPath = null;
@@ -78,11 +93,74 @@ public final class CharacterPackManager {
 
     public static final class CharacterPack {
         public String id;
+        public String roleId;
+        public String roleName;
+        public String skinName;
         public String name;
         public String author;
         public boolean isChoreoPack;
         public String basePath; // e.g. "packs/gemini_star"
         public List<ActionSpec> actions = new ArrayList<>();
+    }
+
+    public static final class RoleGroup {
+        public final String roleId;
+        public final String roleName;
+        public final List<CharacterPack> skins = new ArrayList<>();
+
+        public RoleGroup(String roleId, String roleName) {
+            this.roleId = roleId;
+            this.roleName = roleName;
+        }
+    }
+
+    public static List<RoleGroup> groupPacksByRole(List<CharacterPack> packs) {
+        List<RoleGroup> groups = new ArrayList<>();
+        java.util.Map<String, RoleGroup> map = new java.util.LinkedHashMap<>();
+        if (packs == null) return groups;
+        for (CharacterPack p : packs) {
+            String rid = (p.roleId != null && !p.roleId.isEmpty()) ? p.roleId : p.id;
+            String rname = (p.roleName != null && !p.roleName.isEmpty()) ? p.roleName : p.name;
+            RoleGroup g = map.get(rid);
+            if (g == null) {
+                g = new RoleGroup(rid, rname);
+                map.put(rid, g);
+                groups.add(g);
+            }
+            g.skins.add(p);
+        }
+        return groups;
+    }
+
+    public static Bitmap loadPackAvatar(Context ctx, CharacterPack pack) {
+        if (ctx == null || pack == null) return null;
+        try {
+            byte[] bytes = readPackFileBytes(ctx, pack, "avatar.webp");
+            if (bytes != null && bytes.length > 0) {
+                return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    /** 加载角色完整透明全身立绘缩略图（~320px 高），供设置页皮肤大图预览卡片使用 */
+    public static Bitmap loadPackFullPreview(Context ctx, CharacterPack pack) {
+        if (ctx == null || pack == null) return null;
+        try {
+            byte[] bytes = readPackFileBytes(ctx, pack, "happy.webp");
+            if (bytes == null || bytes.length == 0) {
+                bytes = readPackFileBytes(ctx, pack, "update_bg.webp");
+            }
+            if (bytes != null && bytes.length > 0) {
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = 2;
+                opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     private CharacterPackManager() {
@@ -464,6 +542,9 @@ public final class CharacterPackManager {
             CharacterPack p = new CharacterPack();
             p.id = obj.getString("id");
             p.name = obj.optString("name", p.id);
+            p.roleId = obj.optString("roleId", p.id);
+            p.roleName = obj.optString("roleName", p.name);
+            p.skinName = obj.optString("skinName", "原版");
             p.author = obj.optString("author", "");
             p.isChoreoPack = obj.optBoolean("isChoreoPack", true);
             JSONArray arr = obj.optJSONArray("actions");

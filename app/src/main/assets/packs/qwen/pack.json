@@ -1,0 +1,92 @@
+{
+  "id": "qwen",
+  "roleId": "qwen",
+  "roleName": "Qwen",
+  "skinName": "原版",
+  "name": "千问 · 国风千金",
+  "author": "CrossPet (CC BY-NC-SA 4.0) × FlipHalo HD",
+  "isChoreoPack": true,
+  "anchors": {
+    "update": {
+      "cx": 276,
+      "cy": 364,
+      "size": 96,
+      "rotDeg": 0
+    },
+    "carry12": {
+      "cx": 382,
+      "cy": 366,
+      "size": 140,
+      "rotDeg": -8
+    },
+    "carry13": {
+      "cx": 382,
+      "cy": 346,
+      "size": 140,
+      "rotDeg": -8
+    },
+    "carry14": {
+      "cx": 382,
+      "cy": 366,
+      "size": 140,
+      "rotDeg": -8
+    },
+    "hug16": {
+      "cx": 272,
+      "cy": 398,
+      "size": 130,
+      "rotDeg": 0
+    }
+  },
+  "actions": [
+    {
+      "id": "hd_camera_lift",
+      "label": "扶镜捧礼图标",
+      "desc": "贴合双摄圆弧扶边探头，捧起真实应用图标献宝",
+      "choreography": "HD_CAMERA_LIFT",
+      "allowedPositions": [
+        "camera"
+      ]
+    },
+    {
+      "id": "hd_side_signature",
+      "label": "右框扶扇献礼",
+      "desc": "国风千金从侧边框扶扇探出，典雅捧礼送来应用图标",
+      "choreography": "HD_SIDE_SIGNATURE",
+      "allowedPositions": [
+        "right_edge"
+      ]
+    },
+    {
+      "id": "hd_bottom_search",
+      "label": "底边放大镜寻宝",
+      "desc": "底边框拿放大镜张望发现新消息，惊喜捧出图标并傲娇展示",
+      "choreography": "HD_BOTTOM_SEARCH",
+      "allowedPositions": [
+        "bottom_edge"
+      ]
+    },
+    {
+      "id": "mini_sprint_carry",
+      "label": "抱图标狂奔急刹",
+      "desc": "抱着应用图标狂奔急刹，指着图标提醒后轻快跑离",
+      "choreography": "MINI_SPRINT_CARRY",
+      "allowedPositions": [
+        "bottom_edge",
+        "left_edge",
+        "right_edge"
+      ]
+    },
+    {
+      "id": "mini_hop_catch",
+      "label": "迷你蹦跳接图标",
+      "desc": "图标从镜头光环弹飞，迷你萌宠雀跃连跳接住抱紧展示",
+      "choreography": "MINI_HOP_CATCH",
+      "allowedPositions": [
+        "camera",
+        "bottom_edge",
+        "left_edge"
+      ]
+    }
+  ]
+}

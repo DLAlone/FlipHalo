@@ -111,6 +111,10 @@ public final class MainActivity extends Activity {
     private boolean stickyDocked = false;
     private android.graphics.Bitmap cachedRealPreviewIcon;
     private LinearLayout packRowContainer;
+    private LinearLayout skinSectionContainer;
+    private LinearLayout skinRowContainer;
+    private final java.util.Map<String, android.graphics.Bitmap> roleAvatarCache = new java.util.HashMap<>();
+    private final java.util.Map<String, android.graphics.Bitmap> skinPreviewCache = new java.util.HashMap<>();
     private LinearLayout posGridContainer;
     private LinearLayout actionGridContainer;
     private TextView actionDescLabel;
@@ -455,13 +459,28 @@ public final class MainActivity extends Activity {
         addSectionHeader(root, "萌宠动画");
         petCardContainer = makeCard(root);
 
-        addRowLabel(petCardContainer, "角色皮肤", null);
+        addRowLabel(petCardContainer, "选择萌宠角色", "共收录 9 位萌宠，部分角色内置多套专属皮肤");
         HorizontalScrollView packHsv = new HorizontalScrollView(this);
         packHsv.setHorizontalScrollBarEnabled(false);
         packRowContainer = new LinearLayout(this);
         packRowContainer.setOrientation(LinearLayout.HORIZONTAL);
         packHsv.addView(packRowContainer);
         petCardContainer.addView(packHsv);
+
+        skinSectionContainer = new LinearLayout(this);
+        skinSectionContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams skinSecLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        skinSecLp.topMargin = dp(12);
+        skinSectionContainer.setLayoutParams(skinSecLp);
+        addRowLabel(skinSectionContainer, "角色皮肤", null);
+        HorizontalScrollView skinHsv = new HorizontalScrollView(this);
+        skinHsv.setHorizontalScrollBarEnabled(false);
+        skinRowContainer = new LinearLayout(this);
+        skinRowContainer.setOrientation(LinearLayout.HORIZONTAL);
+        skinHsv.addView(skinRowContainer);
+        skinSectionContainer.addView(skinHsv);
+        petCardContainer.addView(skinSectionContainer);
 
         addDivider(petCardContainer);
         addRowLabel(petCardContainer, "出现位置", "可全屏随机出场，或指定从镜头及任意边框出现");
@@ -891,19 +910,154 @@ public final class MainActivity extends Activity {
 
     private void rebuildPackAndActionRows() {
         packRowContainer.removeAllViews();
+        if (skinRowContainer != null) skinRowContainer.removeAllViews();
+
         List<CharacterPackManager.CharacterPack> packs = CharacterPackManager.listPacks(this, cfg);
-        for (CharacterPackManager.CharacterPack p : packs) {
-            boolean selected = p.id.equals(cfg.packId);
-            TextView chip = makeChip(p.name, selected);
-            chip.setOnClickListener(v -> {
-                cfg.packId = p.id;
+        List<CharacterPackManager.RoleGroup> roles = CharacterPackManager.groupPacksByRole(packs);
+        CharacterPackManager.CharacterPack currentPack = CharacterPackManager.findPack(this, cfg, cfg.packId);
+        String currentRoleId = (currentPack != null && currentPack.roleId != null) ? currentPack.roleId : "";
+
+        CharacterPackManager.RoleGroup activeRole = null;
+        for (CharacterPackManager.RoleGroup role : roles) {
+            boolean roleSelected = role.roleId.equals(currentRoleId);
+            if (roleSelected) activeRole = role;
+
+            // 角色按钮始终固定显示默认原版居中透明头像，切换皮肤时不变更按钮图标
+            CharacterPackManager.CharacterPack defaultPack = role.skins.get(0);
+            LinearLayout card = makeRoleCard(role, defaultPack, roleSelected);
+            card.setOnClickListener(v -> {
+                if (role.roleId.equals(currentRoleId)) return;
+                CharacterPackManager.CharacterPack target = role.skins.get(0);
+                cfg.packId = target.id;
+                ensureActionValidForPack(target);
                 rebuildPackAndActionRows();
                 applyAndPreview();
             });
-            packRowContainer.addView(chip);
+            packRowContainer.addView(card);
         }
+
+        // 第二层：仅当当前选中角色拥有 >= 2 套皮肤时，展开「大尺寸透明全身皮肤渲染图」选择栏
+        if (skinSectionContainer != null && skinRowContainer != null) {
+            if (activeRole != null && activeRole.skins.size() > 1) {
+                skinSectionContainer.setVisibility(View.VISIBLE);
+                for (CharacterPackManager.CharacterPack skin : activeRole.skins) {
+                    boolean skinSel = skin.id.equals(cfg.packId);
+                    LinearLayout skinCard = makeSkinPreviewCard(skin, skinSel);
+                    skinCard.setOnClickListener(v -> {
+                        if (skin.id.equals(cfg.packId)) return;
+                        cfg.packId = skin.id;
+                        ensureActionValidForPack(skin);
+                        rebuildPackAndActionRows();
+                        applyAndPreview();
+                    });
+                    skinRowContainer.addView(skinCard);
+                }
+            } else {
+                skinSectionContainer.setVisibility(View.GONE);
+            }
+        }
+
         rebuildPositionGrid();
         rebuildActionRow();
+    }
+
+    private void ensureActionValidForPack(CharacterPackManager.CharacterPack pack) {
+        if (pack == null || "random".equals(cfg.actionId)) return;
+        for (CharacterPackManager.ActionSpec a : pack.actions) {
+            if (a.id.equals(cfg.actionId)) return;
+        }
+        cfg.actionId = "random";
+    }
+
+    private LinearLayout makeRoleCard(
+            CharacterPackManager.RoleGroup role,
+            CharacterPackManager.CharacterPack defaultPack,
+            boolean selected) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(5), dp(7), dp(5), dp(7));
+        int bgColor = selected ? ((cAccent & 0x00FFFFFF) | 0x22000000) : cTrack;
+        int strokeColor = selected ? cAccent : 0;
+        card.setBackground(pillBg(bgColor, strokeColor, 14));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(86), ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.rightMargin = dp(8);
+        card.setLayoutParams(clp);
+
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(74), dp(82));
+        ilp.bottomMargin = dp(3);
+        iv.setLayoutParams(ilp);
+        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        android.graphics.Bitmap bmp = roleAvatarCache.get(defaultPack.id);
+        if (bmp == null) {
+            bmp = CharacterPackManager.loadPackAvatar(this, defaultPack);
+            if (bmp != null) roleAvatarCache.put(defaultPack.id, bmp);
+        }
+        if (bmp != null) {
+            iv.setImageBitmap(bmp);
+        }
+        card.addView(iv);
+
+        TextView nameTv = new TextView(this);
+        nameTv.setText(role.roleName);
+        nameTv.setTextSize(13f);
+        nameTv.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        nameTv.setTextColor(selected ? cAccent : cText);
+        nameTv.setSingleLine(true);
+        nameTv.setGravity(Gravity.CENTER);
+        card.addView(nameTv);
+
+        TextView subTv = new TextView(this);
+        subTv.setText(role.skins.size() > 1 ? (role.skins.size() + "套皮肤") : "原版");
+        subTv.setTextSize(10.5f);
+        subTv.setTextColor(cSub);
+        subTv.setSingleLine(true);
+        subTv.setGravity(Gravity.CENTER);
+        card.addView(subTv);
+
+        return card;
+    }
+
+    /** 多皮肤角色的大图全身透明渲染卡片（清晰直观展示每套皮肤穿搭，绝无杂乱底图） */
+    private LinearLayout makeSkinPreviewCard(CharacterPackManager.CharacterPack skin, boolean selected) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(6), dp(8), dp(6), dp(8));
+        int bgColor = selected ? ((cAccent & 0x00FFFFFF) | 0x22000000) : cTrack;
+        int strokeColor = selected ? cAccent : 0;
+        card.setBackground(pillBg(bgColor, strokeColor, 14));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(106), ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.rightMargin = dp(9);
+        card.setLayoutParams(clp);
+
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(92), dp(122));
+        ilp.bottomMargin = dp(6);
+        iv.setLayoutParams(ilp);
+        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        android.graphics.Bitmap bmp = skinPreviewCache.get(skin.id);
+        if (bmp == null) {
+            bmp = CharacterPackManager.loadPackFullPreview(this, skin);
+            if (bmp != null) skinPreviewCache.put(skin.id, bmp);
+        }
+        if (bmp != null) {
+            iv.setImageBitmap(bmp);
+        }
+        card.addView(iv);
+
+        String label = (skin.skinName != null && !skin.skinName.isEmpty()) ? skin.skinName : skin.name;
+        TextView labelTv = new TextView(this);
+        labelTv.setText(label);
+        labelTv.setTextSize(12.5f);
+        labelTv.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        labelTv.setTextColor(selected ? cAccent : cText);
+        labelTv.setSingleLine(true);
+        labelTv.setGravity(Gravity.CENTER);
+        card.addView(labelTv);
+
+        return card;
     }
 
     /** 2 行 × 3 列清爽网格展示全部 6 个位置（含「全随机」），绝不挤压裁字 */

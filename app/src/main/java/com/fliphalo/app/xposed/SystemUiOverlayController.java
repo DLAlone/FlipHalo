@@ -566,6 +566,7 @@ public final class SystemUiOverlayController {
                         t, flags, PixelFormat.OPAQUE);
                 lp.setTitle("FlipHaloOverlay");
                 lp.windowAnimations = 0;
+                lp.preferredRefreshRate = 60f;
                 if (Build.VERSION.SDK_INT >= 30) {
                     lp.layoutInDisplayCutoutMode =
                             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;

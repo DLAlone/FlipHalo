@@ -1,0 +1,101 @@
+{
+  "id": "deepseek_knit",
+  "roleId": "deepseek",
+  "roleName": "DeepSeek",
+  "skinName": "毛衣",
+  "name": "DeepSeek · 毛衣",
+  "author": "CrossPet (CC BY-NC-SA 4.0) × FlipHalo HD",
+  "isChoreoPack": true,
+  "anchors": {
+    "update": {
+      "cx": 246,
+      "cy": 382,
+      "size": 96,
+      "rotDeg": 0
+    },
+    "carry12": {
+      "cx": 382,
+      "cy": 366,
+      "size": 140,
+      "rotDeg": -8
+    },
+    "carry13": {
+      "cx": 382,
+      "cy": 346,
+      "size": 140,
+      "rotDeg": -8
+    },
+    "carry14": {
+      "cx": 382,
+      "cy": 366,
+      "size": 140,
+      "rotDeg": -8
+    },
+    "hug16": {
+      "cx": 272,
+      "cy": 398,
+      "size": 130,
+      "rotDeg": 0
+    }
+  },
+  "actions": [
+    {
+      "id": "hd_camera_lift",
+      "label": "扶镜捧礼图标",
+      "desc": "贴合双摄圆弧扶边探头，捧起真实应用图标献宝",
+      "choreography": "HD_CAMERA_LIFT",
+      "allowedPositions": [
+        "camera"
+      ]
+    },
+    {
+      "id": "hd_swim_glide",
+      "label": "右框鲸鱼游曳",
+      "desc": "从开阔侧边框扶墙探出，鲸鱼娘半空游曳吐泡送来图标",
+      "choreography": "HD_SWIM_GLIDE",
+      "allowedPositions": [
+        "right_edge"
+      ]
+    },
+    {
+      "id": "hd_bottom_search",
+      "label": "底边放大镜寻宝",
+      "desc": "底边框拿放大镜张望发现新消息，惊喜捧出图标并傲娇展示",
+      "choreography": "HD_BOTTOM_SEARCH",
+      "allowedPositions": [
+        "bottom_edge"
+      ]
+    },
+    {
+      "id": "hd_top_swim_drop",
+      "label": "顶边轻潜空降",
+      "desc": "从顶边框如鲸鱼轻潜降落，甜笑献出应用图标后游走退场",
+      "choreography": "HD_TOP_SWIM_DROP",
+      "allowedPositions": [
+        "top_edge"
+      ]
+    },
+    {
+      "id": "mini_sprint_carry",
+      "label": "抱图标狂奔急刹",
+      "desc": "抱着应用图标狂奔急刹，指着图标提醒后轻快跑离",
+      "choreography": "MINI_SPRINT_CARRY",
+      "allowedPositions": [
+        "bottom_edge",
+        "left_edge",
+        "right_edge"
+      ]
+    },
+    {
+      "id": "mini_hop_catch",
+      "label": "迷你蹦跳接图标",
+      "desc": "图标从镜头光环弹飞，迷你萌宠雀跃连跳接住抱紧展示",
+      "choreography": "MINI_HOP_CATCH",
+      "allowedPositions": [
+        "camera",
+        "bottom_edge",
+        "left_edge"
+      ]
+    }
+  ]
+}
