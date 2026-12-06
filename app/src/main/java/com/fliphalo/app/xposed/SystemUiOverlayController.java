@@ -72,6 +72,28 @@ public final class SystemUiOverlayController {
     private long lastOurSleepMs = 0L;
     private long userDismissedUntilMs = 0L;
 
+    /** 息屏来信由本模块主动唤醒播放光效期间，精准抑制系统人脸解锁模块通电扫描（带硬超时兜底，绝不永久拦截） */
+    private static final long FACE_SUPPRESS_MAX_MS = 15000L;
+    private static volatile long suppressFaceUnlockUntilMs = 0L;
+
+    public static boolean isSuppressingFaceUnlock() {
+        long until = suppressFaceUnlockUntilMs;
+        if (until <= 0L) return false;
+        if (SystemClock.elapsedRealtime() > until) {
+            suppressFaceUnlockUntilMs = 0L;
+            return false;
+        }
+        return true;
+    }
+
+    private static void armFaceUnlockSuppression(long durationMs) {
+        suppressFaceUnlockUntilMs = SystemClock.elapsedRealtime() + durationMs;
+    }
+
+    private static void clearFaceUnlockSuppression() {
+        suppressFaceUnlockUntilMs = 0L;
+    }
+
     private final Runnable[] pendingDemoRunnables = new Runnable[2];
 
     private SystemUiOverlayController(Context ctx) {
@@ -399,6 +421,9 @@ public final class SystemUiOverlayController {
         };
         // 最长绝对不超过 12 秒，任何异常/切屏/折叠展开都绝不可能让纯黑遮罩永久残留！
         mainHandler.postDelayed(hardWatchdogRunnable, 12000L);
+        if (isSuppressingFaceUnlock()) {
+            armFaceUnlockSuppression(FACE_SUPPRESS_MAX_MS);
+        }
     }
 
     private void showOverlay(
@@ -432,7 +457,10 @@ public final class SystemUiOverlayController {
             } else {
                 // 即使该视图已脱离 activeView 指针，点击也必须强制立刻移除自身！
                 safeRemoveView(wm, view);
-                if (activeView == null) releaseTriggerWakeLock();
+                if (activeView == null) {
+                    clearFaceUnlockSuppression();
+                    releaseTriggerWakeLock();
+                }
             }
         });
 
@@ -476,11 +504,14 @@ public final class SystemUiOverlayController {
         }
 
         if (needWakeNow) {
+            // 在真正调用 PowerManager.wakeUp() 之前挂起人脸解锁抑制，防止 SystemUI 监听到亮屏后启动前置摄像头扫描
+            armFaceUnlockSuppression(FACE_SUPPRESS_MAX_MS);
             wakeUpScreenNative();
             if (recentlySlept) {
                 // 若新消息刚好踩在上一轮 goToSleep 200ms 过渡尾巴上，140ms 后补一次保险唤醒！
                 mainHandler.postDelayed(() -> {
                     if (activeView == view && !isScreenInteractive()) {
+                        armFaceUnlockSuppression(FACE_SUPPRESS_MAX_MS);
                         wakeUpScreenNative();
                     }
                 }, 140L);
@@ -580,7 +611,12 @@ public final class SystemUiOverlayController {
             FoldedSensorGuard.unregisterTracker(sysuiCtx, uprightTracker);
             uprightTracker = null;
         }
-        if (view == null) return;
+        if (view == null) {
+            if (!goToSleepFirst) {
+                clearFaceUnlockSuppression();
+            }
+            return;
+        }
 
         if (goToSleepFirst) {
             lastOurSleepMs = SystemClock.elapsedRealtime();
@@ -588,10 +624,14 @@ public final class SystemUiOverlayController {
             pendingRemoveRunnable = () -> {
                 pendingRemoveRunnable = null;
                 safeRemoveView(wm, view);
-                if (activeView == null) releaseTriggerWakeLock();
+                if (activeView == null) {
+                    clearFaceUnlockSuppression();
+                    releaseTriggerWakeLock();
+                }
             };
             mainHandler.postDelayed(pendingRemoveRunnable, 180L);
         } else {
+            clearFaceUnlockSuppression();
             safeRemoveView(wm, view);
             if (activeView == null) releaseTriggerWakeLock();
         }

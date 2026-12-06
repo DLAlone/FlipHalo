@@ -10,6 +10,8 @@ import android.service.notification.StatusBarNotification;
 
 import com.fliphalo.app.engine.CharacterPackManager;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -107,6 +109,111 @@ public final class FlipHaloHook implements IXposedHookLoadPackage, IXposedHookZy
             hookListenerClass(
                     "com.android.systemui.statusbar.NotificationListener",
                     lpparam.classLoader);
+        }
+
+        hookFaceUnlockSuppression(lpparam.classLoader);
+    }
+
+    /**
+     * 精准抑制息屏光效亮屏期间的人脸解锁唤醒（省电且不削弱锁屏安全）：
+     * - 覆盖 HyperOS 3/4 (Android 15-17) 的 DeviceEntryFaceAuth 架构及小米 BaseMiuiFaceManager 预热入口；
+     * - 兼容旧版 KeyguardUpdateMonitor.shouldListenForFace()；
+     * - 仅在 SystemUiOverlayController.isSuppressingFaceUnlock() 为 true 时生效，用户点屏/解锁/息屏后立即放行。
+     */
+    private void hookFaceUnlockSuppression(ClassLoader cl) {
+        hookVoidSuppress(
+                "com.android.systemui.deviceentry.domain.interactor.SystemUIDeviceEntryFaceAuthInteractor",
+                "runFaceAuth", cl);
+        hookBooleanFalseSuppress(
+                "com.android.systemui.deviceentry.domain.interactor.SystemUIDeviceEntryFaceAuthInteractor",
+                "canFaceAuthRun", cl);
+        hookVoidSuppress(
+                "com.android.systemui.deviceentry.data.repository.DeviceEntryFaceAuthRepositoryImpl",
+                "requestAuthenticate", cl);
+        hookVoidSuppress(
+                "android.hardware.face.MiuiFaceManagerImpl",
+                "preInitAuthen", cl);
+        hookVoidSuppress(
+                "android.hardware.face.MiuiFaceManager",
+                "preInitAuthen", cl);
+        hookBooleanFalseSuppress(
+                "com.android.keyguard.KeyguardUpdateMonitor",
+                "shouldListenForFace", cl);
+
+        // 诊断观察：若存在绕过上层入口直接触发底层人脸认证的路径，在日志中打点以便定位
+        hookFaceAuthDiagnostic("android.hardware.face.MiuiFaceManagerImpl", "authenticate", cl);
+        hookFaceAuthDiagnostic("android.hardware.face.MiuiFaceManagerImpl", "detectFace", cl);
+        hookFaceAuthDiagnostic("android.hardware.face.FaceManager", "authenticate", cl);
+        hookFaceAuthDiagnostic("android.hardware.face.FaceManager", "detectFace", cl);
+    }
+
+    private void hookVoidSuppress(String className, final String methodName, ClassLoader cl) {
+        try {
+            Class<?> cls = XposedHelpers.findClassIfExists(className, cl);
+            if (cls == null) return;
+            int count = 0;
+            for (Method m : cls.getDeclaredMethods()) {
+                if (!methodName.equals(m.getName()) || Modifier.isAbstract(m.getModifiers())) continue;
+                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (SystemUiOverlayController.isSuppressingFaceUnlock()) {
+                            XposedBridge.log(TAG + ": suppressed " + cls.getSimpleName() + "." + methodName);
+                            param.setResult(null);
+                        }
+                    }
+                });
+                count++;
+            }
+            if (count > 0) {
+                XposedBridge.log(TAG + ": hooked " + cls.getSimpleName() + "." + methodName + " (" + count + ")");
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": hook " + className + "." + methodName + " failed: " + t);
+        }
+    }
+
+    private void hookBooleanFalseSuppress(String className, final String methodName, ClassLoader cl) {
+        try {
+            Class<?> cls = XposedHelpers.findClassIfExists(className, cl);
+            if (cls == null) return;
+            int count = 0;
+            for (Method m : cls.getDeclaredMethods()) {
+                if (!methodName.equals(m.getName()) || Modifier.isAbstract(m.getModifiers())) continue;
+                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (SystemUiOverlayController.isSuppressingFaceUnlock()) {
+                            param.setResult(Boolean.FALSE);
+                        }
+                    }
+                });
+                count++;
+            }
+            if (count > 0) {
+                XposedBridge.log(TAG + ": hooked " + cls.getSimpleName() + "." + methodName + " (" + count + ")");
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": hook " + className + "." + methodName + " failed: " + t);
+        }
+    }
+
+    private void hookFaceAuthDiagnostic(String className, final String methodName, ClassLoader cl) {
+        try {
+            Class<?> cls = XposedHelpers.findClassIfExists(className, cl);
+            if (cls == null) return;
+            for (Method m : cls.getDeclaredMethods()) {
+                if (!methodName.equals(m.getName()) || Modifier.isAbstract(m.getModifiers())) continue;
+                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (SystemUiOverlayController.isSuppressingFaceUnlock()) {
+                            XposedBridge.log(TAG + ": WARN " + cls.getSimpleName() + "." + methodName + " reached during suppression");
+                        }
+                    }
+                });
+            }
+        } catch (Throwable ignored) {
         }
     }
 
