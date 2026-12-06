@@ -32,9 +32,9 @@
 | :---: | :---: | :---: |
 | <img src="docs/media/char_kimi.webp" width="190" alt="Kimi 原版" /> | <img src="docs/media/char_doubao.webp" width="190" alt="Doubao 原版" /> | <img src="docs/media/char_glm.webp" width="190" alt="GLM 原版" /> |
 
-### 3. 精选 6 位萌宠 × 6 套不重复物理互动动作（底层共 10 套独立编舞）
+### 3. 全部 9 位萌宠 × 9 套不重复物理互动动作（支持全随机 / 自由指定）
 
-> 每个角色均依据其原画姿态单独适配专属动作，绝不强凑；以下精选 6 位代表角色各展示 1 套完全不同的实机动作（应用内支持全随机轮播或自由指定出场位置与动作）。
+> 每位角色均展示 1 套互不重复的真机实景动作（应用内支持全随机轮播或自由指定出场位置与动作）。
 
 | Gemini · 小猫残影飞扑 | DeepSeek · 右框鲸鱼游曳 | Claude · 右框抱 Clawd 亮相 |
 | :---: | :---: | :---: |
@@ -43,6 +43,10 @@
 | GPT · 扶镜捧礼图标 | Grok · 底边放大镜寻宝 | Qwen · 迷你蹦跳接图标 |
 | :---: | :---: | :---: |
 | ![GPT 扶镜捧礼图标](docs/media/act_gpt_camera_lift.webp) | ![Grok 底边放大镜寻宝](docs/media/act_grok_search.webp) | ![Qwen 迷你蹦跳接图标](docs/media/act_qwen_hop.webp) |
+
+| Kimi · 右框小提琴献曲 | Doubao · 抱图标狂奔急刹 | GLM · 右框狐狸举牌 |
+| :---: | :---: | :---: |
+| ![Kimi 右框小提琴献曲](docs/media/act_kimi_violin.webp) | ![Doubao 抱图标狂奔急刹](docs/media/act_doubao_sprint.webp) | ![GLM 右框狐狸举牌](docs/media/act_glm_pricetag.webp) |
 
 ---
 
