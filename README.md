@@ -1,5 +1,7 @@
 # FlipHalo（外屏灵光）
 
+![FlipHalo 9 大萌宠全家福横屏 Banner](docs/media/banner_group.webp)
+
 专为 **Xiaomi MIX Flip（HyperOS）** 打造的极简开源 **LSPosed 外屏息屏通知提醒模块**。
 合盖息屏收到新消息时，在纯黑 OLED 外屏点亮双摄流光与萌宠互动动画，并展示发来消息的**真实系统 App 图标**。
 
@@ -32,9 +34,9 @@
 | :---: | :---: | :---: |
 | <img src="docs/media/char_kimi.webp" width="190" alt="Kimi 原版" /> | <img src="docs/media/char_doubao.webp" width="190" alt="Doubao 原版" /> | <img src="docs/media/char_glm.webp" width="190" alt="GLM 原版" /> |
 
-### 3. 全部 9 位萌宠 × 9 套不重复物理互动动作（支持全随机 / 自由指定）
+### 3. 萌宠实景动作展示（9 位角色各展示 1 套代表动作，支持全随机 / 自由指定）
 
-> 每位角色均展示 1 套互不重复的真机实景动作（应用内支持全随机轮播或自由指定出场位置与动作）。
+> 下方 9 位萌宠各展示 1 套互不重复的真机外屏实景动作（均含双摄流光圆环），方便直观预览运转效果；应用内各角色按自身原画适配专属动作，支持全随机轮播或自由指定出场位置与动作。
 
 | Gemini · 小猫残影飞扑 | DeepSeek · 右框鲸鱼游曳 | Claude · 右框抱 Clawd 亮相 |
 | :---: | :---: | :---: |

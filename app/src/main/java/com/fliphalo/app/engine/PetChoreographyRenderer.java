@@ -786,8 +786,8 @@ public final class PetChoreographyRenderer {
             int accent, Bitmap appIcon, boolean showIcon, float bright, boolean fromRight) {
         float frame = t * 264f;
         float floorY = h - 38f * scale;
-        // 从 544×592 4×超清原图按 0.76x 超采样绘制（~450px 高，刀锋锐利无任何锯齿模糊！）
-        float charScale = 0.76f * scale;
+        // 从 544×592 4×超清原图按 0.82x 超采样绘制（兼顾半屏冲刺空间与大立绘视觉比例）
+        float charScale = 0.82f * scale;
         // 当摄像头在底部时，强制从无遮挡的另一侧冲出并急停在开阔半区，图标悬停在摄像头上方！
         if (geo.cameraOnBottom) {
             fromRight = !geo.cameraOnRight;
@@ -1563,7 +1563,7 @@ public final class PetChoreographyRenderer {
             int accent, Bitmap appIcon, boolean showIcon, float bright) {
         float frame = t * 264f;
         float floorY = h - 38f * scale;
-        float charScale = 0.76f * scale;
+        float charScale = 0.82f * scale;
         float bezelR = geo.lensRadius * 1.12f;
         boolean mirror = geo.cameraOnRight || geo.cameraOnBottom;
         float dir = mirror ? -1f : 1f;

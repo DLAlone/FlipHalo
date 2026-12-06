@@ -10,31 +10,31 @@
     "update": {
       "cx": 270,
       "cy": 364,
-      "size": 96,
+      "size": 142,
       "rotDeg": 0
     },
     "carry12": {
       "cx": 382,
       "cy": 366,
-      "size": 140,
+      "size": 158,
       "rotDeg": -8
     },
     "carry13": {
       "cx": 382,
       "cy": 346,
-      "size": 140,
+      "size": 158,
       "rotDeg": -8
     },
     "carry14": {
       "cx": 382,
       "cy": 366,
-      "size": 140,
+      "size": 158,
       "rotDeg": -8
     },
     "hug16": {
       "cx": 272,
       "cy": 398,
-      "size": 130,
+      "size": 148,
       "rotDeg": 0
     }
   },
