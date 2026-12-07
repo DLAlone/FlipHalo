@@ -6,13 +6,13 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
-import android.hardware.SensorEventListener;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
@@ -56,7 +56,6 @@ public final class SystemUiOverlayController {
     // 活跃外屏覆盖窗状态
     private WindowManager activeWm;
     private HaloRenderView activeView;
-    private SensorEventListener uprightTracker;
     private boolean weWokeScreen = false;
     private boolean isPreviewSession = false;
     private long overlayStartedAtMs = 0L;
@@ -495,12 +494,9 @@ public final class SystemUiOverlayController {
             // 用户开启了方向锁定且勾选了「跟随系统方向锁定」：严格按系统当前亮屏方向播放，绝不额外旋转
             view.setUprightDegrees(-1);
         } else {
-            // 使用放下前记忆的方向（平放桌面时立刻生效），同时在播动画期间响应实时倾斜
+            // 开播快照锁定（Orientation Lock-on-Start）：仅在动画启动瞬间读取最新记忆方向，
+            // 播放期间不再响应陀螺仪/重力旋转，防止拿起手机时贴边动画与双摄避让中途乱跳导致看不清消息。
             view.setUprightDegrees(FoldedSensorGuard.getLastKnownCoverDeg());
-            uprightTracker = FoldedSensorGuard.registerUprightTracker(sysuiCtx, deg ->
-                    mainHandler.post(() -> {
-                        if (activeView != null) activeView.setUprightDegrees(deg);
-                    }));
         }
 
         if (needWakeNow) {
@@ -567,6 +563,7 @@ public final class SystemUiOverlayController {
                 lp.setTitle("FlipHaloOverlay");
                 lp.windowAnimations = 0;
                 lp.preferredRefreshRate = 60f;
+                lp.screenOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED;
                 if (Build.VERSION.SDK_INT >= 30) {
                     lp.layoutInDisplayCutoutMode =
                             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
@@ -608,10 +605,6 @@ public final class SystemUiOverlayController {
             this.lastAnimEndMs = SystemClock.elapsedRealtime();
         }
 
-        if (uprightTracker != null) {
-            FoldedSensorGuard.unregisterTracker(sysuiCtx, uprightTracker);
-            uprightTracker = null;
-        }
         if (view == null) {
             if (!goToSleepFirst) {
                 clearFaceUnlockSuppression();
