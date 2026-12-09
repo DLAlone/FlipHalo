@@ -40,7 +40,7 @@
 
 | Gemini · 扒镜探头（贴双摄边缘） | Claude · 举听筒（按钮居中上方） | DeepSeek · 欢呼招手（按钮居中上方） |
 | :---: | :---: | :---: |
-| ![Gemini 来电扒镜探头](docs/media/call_v11_peek.webp) | ![Claude 来电举听筒](docs/media/call_v11_handset.webp) | ![DeepSeek 来电欢呼招手](docs/media/call_v11_dance.webp) |
+| ![Gemini 来电扒镜探头](docs/media/call_v11_peek.webp?v=2) | ![Claude 来电举听筒](docs/media/call_v11_handset.webp?v=2) | ![DeepSeek 来电欢呼招手](docs/media/call_v11_dance.webp?v=2) |
 
 ### 4. 新版 48fps 萌宠消息通知实景展示（默认推荐引擎 · 9 角色各 1 支代表作）
 
@@ -48,15 +48,15 @@
 
 | Gemini · 镜头旁扶镜高举 | Claude · 底部放大镜寻宝 | DeepSeek · 右侧鲸鱼游曳 |
 | :---: | :---: | :---: |
-| ![Gemini 新版扶镜高举](docs/media/v11_gemini_lift.webp) | ![Claude 新版底边寻宝](docs/media/v11_claude_bottom.webp) | ![DeepSeek 新版鲸鱼游曳](docs/media/v11_deepseek_swim.webp) |
+| ![Gemini 新版扶镜高举](docs/media/v11_gemini_lift.webp?v=2) | ![Claude 新版底边寻宝](docs/media/v11_claude_bottom.webp?v=2) | ![DeepSeek 新版鲸鱼游曳](docs/media/v11_deepseek_swim.webp?v=2) |
 
 | GPT · 右侧振翅举牌 | Doubao · 左下抱图标冲刺 | Grok · 镜头旁亮屏核查 |
 | :---: | :---: | :---: |
-| ![GPT 新版振翅举牌](docs/media/v11_gpt_side.webp) | ![Doubao 新版抱图标冲刺](docs/media/v11_doubao_sprint.webp) | ![Grok 新版亮屏核查](docs/media/v11_grok_lift.webp) |
+| ![GPT 新版振翅举牌](docs/media/v11_gpt_side.webp?v=2) | ![Doubao 新版抱图标冲刺](docs/media/v11_doubao_sprint.webp?v=2) | ![Grok 新版亮屏核查](docs/media/v11_grok_lift.webp?v=2) |
 
 | Kimi · 右侧小提琴献曲 | Qwen · 左下迷你蹦跳接图标 | GLM · 底部探头寻宝 |
 | :---: | :---: | :---: |
-| ![Kimi 新版小提琴献曲](docs/media/v11_kimi_side.webp) | ![Qwen 新版迷你蹦跳](docs/media/v11_qwen_hop.webp) | ![GLM 新版底边寻宝](docs/media/v11_glm_bottom.webp) |
+| ![Kimi 新版小提琴献曲](docs/media/v11_kimi_side.webp?v=2) | ![Qwen 新版迷你蹦跳](docs/media/v11_qwen_hop.webp?v=2) | ![GLM 新版底边寻宝](docs/media/v11_glm_bottom.webp?v=2) |
 
 ### 5. 旧版经典 2D 物理编排实景展示（支持 App 内一键切换保留）
 
