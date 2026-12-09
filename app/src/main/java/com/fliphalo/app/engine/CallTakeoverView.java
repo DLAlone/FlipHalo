@@ -65,6 +65,7 @@ public final class CallTakeoverView extends View {
 
     // 复用画笔与路径，避免 onDraw 分配
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint petBmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint namePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -401,27 +402,36 @@ public final class CallTakeoverView extends View {
 
         // 3. 萌宠锚定：扒镜探头贴双摄边缘；举听筒/欢呼招手居中立于接听与拒绝键中间上方！
         Drawable activePet = petDrawable;
+        Bitmap activeMp4Bmp = null;
         boolean useFluidBundle = false;
         boolean centerAboveButtons = false;
         if (callBundle != null) {
             long elapsedMs = now - startTimeMs;
-            if (!switchedToLoop && callBundle.loopDrawable != null
-                    && (callBundle.introDrawable == null || elapsedMs >= callBundle.introMs)) {
-                switchedToLoop = true;
-                if (Build.VERSION.SDK_INT >= 28 && callBundle.introDrawable instanceof AnimatedImageDrawable) {
-                    try { ((AnimatedImageDrawable) callBundle.introDrawable).stop(); } catch (Throwable ignored) {}
+            if (callBundle.isMp4()) {
+                activeMp4Bmp = callBundle.getFrameAt(elapsedMs);
+                if (activeMp4Bmp != null && !activeMp4Bmp.isRecycled()) {
+                    useFluidBundle = true;
+                    centerAboveButtons = !"call_peek".equals(callBundle.actionId);
                 }
-                startLoopDrawable(callBundle.loopDrawable);
-            }
-            Drawable chosen = switchedToLoop ? callBundle.loopDrawable : callBundle.introDrawable;
-            if (chosen != null) {
-                activePet = chosen;
-                useFluidBundle = true;
-                centerAboveButtons = !"call_peek".equals(callBundle.actionId);
+            } else {
+                if (!switchedToLoop && callBundle.loopDrawable != null
+                        && (callBundle.introDrawable == null || elapsedMs >= callBundle.introMs)) {
+                    switchedToLoop = true;
+                    if (Build.VERSION.SDK_INT >= 28 && callBundle.introDrawable instanceof AnimatedImageDrawable) {
+                        try { ((AnimatedImageDrawable) callBundle.introDrawable).stop(); } catch (Throwable ignored) {}
+                    }
+                    startLoopDrawable(callBundle.loopDrawable);
+                }
+                Drawable chosen = switchedToLoop ? callBundle.loopDrawable : callBundle.introDrawable;
+                if (chosen != null) {
+                    activePet = chosen;
+                    useFluidBundle = true;
+                    centerAboveButtons = !"call_peek".equals(callBundle.actionId);
+                }
             }
         }
 
-        if (activePet != null) {
+        if (activeMp4Bmp != null || activePet != null) {
             float dw = Math.max(1, useFluidBundle ? callBundle.width : activePet.getIntrinsicWidth());
             float dh = Math.max(1, useFluidBundle ? callBundle.height : activePet.getIntrinsicHeight());
             if (centerAboveButtons) {
@@ -438,12 +448,18 @@ public final class CallTakeoverView extends View {
                 float petTopY = petBottomY - targetH;
                 canvas.save();
                 canvas.clipOutPath(capsulePath);
-                activePet.setBounds(
-                        Math.round(btnMidX - targetW * 0.5f),
-                        Math.round(petTopY),
-                        Math.round(btnMidX + targetW * 0.5f),
-                        Math.round(petBottomY));
-                activePet.draw(canvas);
+                if (activeMp4Bmp != null) {
+                    tmpSrc.set(0, 0, activeMp4Bmp.getWidth(), activeMp4Bmp.getHeight());
+                    tmpDst.set(btnMidX - targetW * 0.5f, petTopY, btnMidX + targetW * 0.5f, petBottomY);
+                    canvas.drawBitmap(activeMp4Bmp, tmpSrc, tmpDst, petBmpPaint);
+                } else {
+                    activePet.setBounds(
+                            Math.round(btnMidX - targetW * 0.5f),
+                            Math.round(petTopY),
+                            Math.round(btnMidX + targetW * 0.5f),
+                            Math.round(petBottomY));
+                    activePet.draw(canvas);
+                }
                 canvas.restore();
             } else {
                 // 扒镜探头：紧贴双摄胶囊外边缘探出
@@ -463,8 +479,14 @@ public final class CallTakeoverView extends View {
                 if (Math.abs(tiltDeg) > 0.05f) {
                     canvas.rotate(tiltDeg, 0f, 0f);
                 }
-                activePet.setBounds(0, (int) (-targetH * 0.5f), (int) targetW, (int) (targetH * 0.5f));
-                activePet.draw(canvas);
+                if (activeMp4Bmp != null) {
+                    tmpSrc.set(0, 0, activeMp4Bmp.getWidth(), activeMp4Bmp.getHeight());
+                    tmpDst.set(0f, -targetH * 0.5f, targetW, targetH * 0.5f);
+                    canvas.drawBitmap(activeMp4Bmp, tmpSrc, tmpDst, petBmpPaint);
+                } else {
+                    activePet.setBounds(0, (int) (-targetH * 0.5f), (int) targetW, (int) (targetH * 0.5f));
+                    activePet.draw(canvas);
+                }
                 canvas.restore();
             }
         }

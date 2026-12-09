@@ -832,8 +832,8 @@ public final class HaloRenderView extends View {
 
     private void drawCharacterAnimation(
             Canvas canvas, CameraGeometry geo, int w, int h, float scale, float t) {
-        // 新版 24fps 单时钟逐帧硬锁透明动画（开启 cfg.useFluidAnim 且命中资源时优先运行）
-        if (activeFluidClip != null && activeFluidClip.decoder != null) {
+        // 新版 24/48fps 单时钟逐帧硬锁动画（优先 H.264 MP4 硬件解码，自动兼容 WebP）
+        if (activeFluidClip != null && activeFluidClip.isReady()) {
             drawFluidClip(canvas, geo, w, h, scale, t);
             return;
         }
@@ -1064,7 +1064,7 @@ public final class HaloRenderView extends View {
     /** 渲染新版 24fps 单时钟逐帧硬锁动图 + 顶层刚体 OBB 真实 App 图标（0 果冻抖动、0 猫耳遮挡、四方向全自动镜头避让） */
     private void drawFluidClip(Canvas canvas, CameraGeometry geo, int w, int h, float scale, float t) {
         FluidAnimClip clip = activeFluidClip;
-        if (clip == null || clip.decoder == null) return;
+        if (clip == null || !clip.isReady()) return;
 
         String pos = resolvedSpawnPos != null ? resolvedSpawnPos : "camera";
         boolean isCameraPos = "camera".equals(pos);

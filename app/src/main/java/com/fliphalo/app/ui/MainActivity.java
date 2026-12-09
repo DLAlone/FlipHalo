@@ -141,6 +141,8 @@ public final class MainActivity extends Activity {
     private LinearLayout appFilterPickerRow;
     private TextView appFilterSummaryLabel;
     private final List<TextView> colorDotViews = new ArrayList<>();
+    private Switch perAppColorSwitch;
+    private boolean suppressPerAppSwitchCb = false;
 
     private BroadcastReceiver sysUiReceiver;
 
@@ -542,22 +544,24 @@ public final class MainActivity extends Activity {
         buildColorPaletteRow(haloCard);
 
         addDivider(haloCard);
-        addSwitchRow(haloCard,
+        perAppColorSwitch = addSwitchRow(haloCard,
                 "跟随应用颜色",
-                "微信绿、QQ 蓝、飞书青等常见应用自动匹配专属光色",
+                "微信绿、QQ 蓝、飞书青等常见应用自动匹配专属光色（开启后上方自定义配色自动取消选中）",
                 cfg.perAppColor,
                 checked -> {
+                    if (suppressPerAppSwitchCb) return;
                     cfg.perAppColor = checked;
+                    refreshColorDots();
                     applyAndPreview();
                 });
 
-        // 5. 卡片三：萌宠动画（支持 新版 24fps 流畅动画 / 旧版经典编排 一键切换）
+        // 5. 卡片三：萌宠动画（支持 新版 48fps 丝滑动画 / 旧版经典编排 一键切换）
         addSectionHeader(notifyWorkspaceContainer, "萌宠动画");
         petCardContainer = makeCard(notifyWorkspaceContainer);
 
-        addRowLabel(petCardContainer, "动画版本", "新版为 24fps 透明流畅动画（随当前已装入资源动态展示）；旧版为完整 9 角色 17 皮肤经典编排");
+        addRowLabel(petCardContainer, "动画版本", "新版为 48fps 丝滑硬件流畅动画；旧版为完整 9 角色 17 皮肤经典编排");
         addSegmentRow(petCardContainer,
-                new String[]{"新版 24fps", "旧版经典"},
+                new String[]{"新版 48fps", "旧版经典"},
                 cfg.useFluidAnim ? 0 : 1,
                 idx -> {
                     cfg.useFluidAnim = (idx == 0);
@@ -1307,6 +1311,14 @@ public final class MainActivity extends Activity {
             dot.setTag(c);
             dot.setOnClickListener(v -> {
                 cfg.color = c;
+                if (cfg.perAppColor) {
+                    cfg.perAppColor = false;
+                    if (perAppColorSwitch != null) {
+                        suppressPerAppSwitchCb = true;
+                        perAppColorSwitch.setChecked(false);
+                        suppressPerAppSwitchCb = false;
+                    }
+                }
                 refreshColorDots();
                 applyAndPreview();
             });
@@ -1319,7 +1331,7 @@ public final class MainActivity extends Activity {
     private void refreshColorDots() {
         for (TextView dot : colorDotViews) {
             int c = (Integer) dot.getTag();
-            boolean selected = (c == cfg.color);
+            boolean selected = !cfg.perAppColor && (c == cfg.color);
             boolean isLightDot = isLightColor(c);
 
             if (selected) {
@@ -1557,11 +1569,11 @@ public final class MainActivity extends Activity {
                 }
                 boolean sel = available && posKey.equals(cfg.spawnPosition);
                 TextView btn = new TextView(this);
-                btn.setText(available ? POS_LABELS[idx] : (POS_LABELS[idx] + " · 无"));
-                btn.setTextSize(12.2f);
+                btn.setText(POS_LABELS[idx]);
+                btn.setTextSize(12.5f);
                 btn.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
                 btn.setTextColor(sel ? cAccentText : (available ? cText : cSub));
-                btn.setAlpha(available ? 1f : 0.42f);
+                btn.setAlpha(available ? 1f : 0.36f);
                 btn.setGravity(Gravity.CENTER);
                 btn.setSingleLine(true);
                 btn.setPadding(dp(4), dp(9), dp(4), dp(9));
@@ -2204,7 +2216,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void addSwitchRow(LinearLayout card, String title, String sub, boolean initVal, BoolCallback cb) {
+    private Switch addSwitchRow(LinearLayout card, String title, String sub, boolean initVal, BoolCallback cb) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -2240,6 +2252,7 @@ public final class MainActivity extends Activity {
                 new int[]{cAccent, dark ? 0xFF31384A : 0xFFD8DDE8}));
         sw.setOnCheckedChangeListener((b, isChecked) -> cb.onToggle(isChecked));
         row.addView(sw);
+        return sw;
     }
 
     private TextView makeActionButton(String label, int bg, int fg, int leftDp, int rightDp) {
