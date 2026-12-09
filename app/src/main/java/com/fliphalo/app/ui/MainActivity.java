@@ -66,10 +66,10 @@ import java.util.Set;
 public final class MainActivity extends Activity {
 
     private static final String[] POS_KEYS = {
-            "random", "camera", "bottom_edge", "right_edge", "top_edge", "left_edge"
+            "random", "camera", "right_edge", "top_edge", "bottom_edge", "left_edge"
     };
     private static final String[] POS_LABELS = {
-            "全随机", "镜头旁", "底部边框", "右侧边框", "顶部边框", "左下边框"
+            "全随机", "镜头旁", "右侧边框", "顶部边框", "底部边框", "左下边框"
     };
     private static final int[] COOLDOWN_VALS = {0, 1, 2, 3};
     private static final String[] COOLDOWN_LABELS = {"每次都播", "1 秒", "2 秒", "3 秒"};
@@ -118,6 +118,22 @@ public final class MainActivity extends Activity {
     private LinearLayout posGridContainer;
     private LinearLayout actionGridContainer;
     private TextView actionDescLabel;
+    private LinearLayout notifyWorkspaceContainer;
+    private LinearLayout callWorkspaceContainer;
+    private int activeWorkspaceTab = 0; // 0 = 息屏通知, 1 = 来电接管
+    private LinearLayout callHeroPreviewCard;
+    private com.fliphalo.app.engine.CallTakeoverView callMiniPreviewView;
+    private TextView callHeroNowPlayingLabel;
+    private LinearLayout callStickyPreviewCard;
+    private com.fliphalo.app.engine.CallTakeoverView callStickyPreviewView;
+    private TextView callStickyNowPlayingLabel;
+    private boolean callStickyDocked = false;
+    private LinearLayout callRoleRowContainer;
+    private final List<TextView> callColorDotViews = new ArrayList<>();
+    private String lastPreviewedCallActionId = "call_peek";
+    private static final String[] CALL_ACT_KEYS = {"random", "call_peek", "call_handset", "call_dance"};
+    private static final String[] CALL_ACT_LABELS = {"随机", "扒镜探头", "举听筒", "欢呼招手"};
+
     private LinearLayout petCardContainer;
     private LinearLayout fineDrawer;
     private TextView fineToggleLabel;
@@ -143,7 +159,10 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshModuleStatus();
-        if (stickyDocked && stickyPreviewView != null) {
+        if (activeWorkspaceTab == 1) {
+            setStickyDocked(false);
+            refreshCallMiniPreview(false);
+        } else if (stickyDocked && stickyPreviewView != null) {
             stickyPreviewView.setConfig(cfg);
         } else if (miniPreviewView != null) {
             miniPreviewView.setConfig(cfg);
@@ -165,6 +184,12 @@ public final class MainActivity extends Activity {
         }
         if (stickyPreviewView != null) {
             stickyPreviewView.stopAndRelease();
+        }
+        if (callMiniPreviewView != null) {
+            callMiniPreviewView.stopAndRelease();
+        }
+        if (callStickyPreviewView != null) {
+            callStickyPreviewView.stopAndRelease();
         }
         if (cachedRealPreviewIcon != null && !cachedRealPreviewIcon.isRecycled()) {
             cachedRealPreviewIcon.recycle();
@@ -241,6 +266,17 @@ public final class MainActivity extends Activity {
         stickyPreviewCard.setVisibility(View.GONE);
         outer.addView(stickyPreviewCard);
 
+        // 来电接管页专属顶部吸顶悬浮实时预览栏（滚动离开来电大预览卡后自动显现，底部选角色/动作/配色 0 延迟看实时效果！）
+        callStickyPreviewCard = buildCallStickyFloatingPreviewBar();
+        FrameLayout.LayoutParams callStickyLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        callStickyLp.leftMargin = dp(12);
+        callStickyLp.rightMargin = dp(12);
+        callStickyLp.topMargin = dp(10);
+        callStickyPreviewCard.setLayoutParams(callStickyLp);
+        callStickyPreviewCard.setVisibility(View.GONE);
+        outer.addView(callStickyPreviewCard);
+
         outer.setOnApplyWindowInsetsListener((v, insets) -> {
             int top = insets.getSystemWindowInsetTop();
             int bot = insets.getSystemWindowInsetBottom();
@@ -248,14 +284,27 @@ public final class MainActivity extends Activity {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) stickyPreviewCard.getLayoutParams();
             lp.topMargin = top + dp(8);
             stickyPreviewCard.setLayoutParams(lp);
+            FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) callStickyPreviewCard.getLayoutParams();
+            clp.topMargin = top + dp(8);
+            callStickyPreviewCard.setLayoutParams(clp);
             return insets;
         });
 
         scroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-            if (heroPreviewCard == null) return;
-            int threshold = heroPreviewCard.getBottom() - dp(36);
-            if (threshold > 0) {
-                setStickyDocked(scrollY > threshold);
+            if (activeWorkspaceTab == 0) {
+                setCallStickyDocked(false);
+                if (heroPreviewCard == null) return;
+                int threshold = heroPreviewCard.getBottom() - dp(36);
+                if (threshold > 0) {
+                    setStickyDocked(scrollY > threshold);
+                }
+            } else {
+                setStickyDocked(false);
+                if (callHeroPreviewCard == null) return;
+                int threshold = callHeroPreviewCard.getBottom() - dp(36);
+                if (threshold > 0) {
+                    setCallStickyDocked(scrollY > threshold);
+                }
             }
         });
 
@@ -318,12 +367,59 @@ public final class MainActivity extends Activity {
         // 1.5 首次启用 / 新版待加载引导卡（一旦系统界面成功加载当前最新版，整张卡片自动隐藏不占空间）
         buildOnboardingCard(root);
 
-        // 2. 顶部 1:1 实时外屏实景预览卡
-        buildLivePreviewCard(root);
+        // 1.8 顶部一级工作区切换栏：息屏通知 | 来电接管
+        LinearLayout topTabWrap = new LinearLayout(this);
+        topTabWrap.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams ttwLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ttwLp.topMargin = dp(2);
+        ttwLp.bottomMargin = dp(12);
+        topTabWrap.setLayoutParams(ttwLp);
+        addSegmentRow(topTabWrap,
+                new String[]{"息屏通知", "来电接管"},
+                activeWorkspaceTab,
+                idx -> {
+                    activeWorkspaceTab = idx;
+                    if (notifyWorkspaceContainer != null) {
+                        notifyWorkspaceContainer.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+                    }
+                    if (callWorkspaceContainer != null) {
+                        callWorkspaceContainer.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+                    }
+                    if (idx == 1) {
+                        setStickyDocked(false);
+                        setCallStickyDocked(false);
+                        if (miniPreviewView != null) miniPreviewView.stopAndRelease();
+                        scroll.scrollTo(0, 0);
+                        refreshCallMiniPreview(false);
+                    } else {
+                        setCallStickyDocked(false);
+                        if (callMiniPreviewView != null) callMiniPreviewView.stopAndRelease();
+                        scroll.scrollTo(0, 0);
+                        if (miniPreviewView != null) miniPreviewView.setConfig(cfg);
+                    }
+                });
+        root.addView(topTabWrap);
+
+        // === 工作区 A：息屏消息通知 ===
+        notifyWorkspaceContainer = new LinearLayout(this);
+        notifyWorkspaceContainer.setOrientation(LinearLayout.VERTICAL);
+        notifyWorkspaceContainer.setVisibility(activeWorkspaceTab == 0 ? View.VISIBLE : View.GONE);
+        root.addView(notifyWorkspaceContainer);
+
+        // === 工作区 B：来电接管（独立专属区域，仅新版） ===
+        callWorkspaceContainer = new LinearLayout(this);
+        callWorkspaceContainer.setOrientation(LinearLayout.VERTICAL);
+        callWorkspaceContainer.setVisibility(activeWorkspaceTab == 1 ? View.VISIBLE : View.GONE);
+        buildCallWorkspace(callWorkspaceContainer);
+        root.addView(callWorkspaceContainer);
+
+        // 2. 顶部 1:1 实时外屏实景预览卡（隶属消息通知工作区）
+        buildLivePreviewCard(notifyWorkspaceContainer);
 
         // 3. 卡片一：提醒方式
-        addSectionHeader(root, "提醒方式");
-        LinearLayout modeCard = makeCard(root);
+        addSectionHeader(notifyWorkspaceContainer, "提醒方式");
+        LinearLayout modeCard = makeCard(notifyWorkspaceContainer);
 
         addRowLabel(modeCard, "显示内容", "「全开」同时点亮镜头流光与萌宠动画");
         addSegmentRow(modeCard,
@@ -399,8 +495,8 @@ public final class MainActivity extends Activity {
         refreshAppFilterRow();
 
         // 4. 卡片二：镜头光效
-        addSectionHeader(root, "镜头光效");
-        LinearLayout haloCard = makeCard(root);
+        addSectionHeader(notifyWorkspaceContainer, "镜头光效");
+        LinearLayout haloCard = makeCard(notifyWorkspaceContainer);
 
         addRowLabel(haloCard, "镜头形状", null);
         addSegmentRow(haloCard,
@@ -455,11 +551,28 @@ public final class MainActivity extends Activity {
                     applyAndPreview();
                 });
 
-        // 5. 卡片三：萌宠动画（640px 原画 + 4× 动漫超清，6 套物理互动动作 × 全随机/全自定义）
-        addSectionHeader(root, "萌宠动画");
-        petCardContainer = makeCard(root);
+        // 5. 卡片三：萌宠动画（支持 新版 24fps 流畅动画 / 旧版经典编排 一键切换）
+        addSectionHeader(notifyWorkspaceContainer, "萌宠动画");
+        petCardContainer = makeCard(notifyWorkspaceContainer);
 
-        addRowLabel(petCardContainer, "选择萌宠角色", "共收录 9 位萌宠，部分角色内置多套专属皮肤");
+        addRowLabel(petCardContainer, "动画版本", "新版为 24fps 透明流畅动画（随当前已装入资源动态展示）；旧版为完整 9 角色 17 皮肤经典编排");
+        addSegmentRow(petCardContainer,
+                new String[]{"新版 24fps", "旧版经典"},
+                cfg.useFluidAnim ? 0 : 1,
+                idx -> {
+                    cfg.useFluidAnim = (idx == 0);
+                    CharacterPackManager.CharacterPack validPack =
+                            CharacterPackManager.findPackForCurrentEngine(this, cfg, cfg.packId);
+                    if (validPack != null) {
+                        cfg.packId = validPack.id;
+                        ensureActionValidForPack(validPack);
+                    }
+                    rebuildPackAndActionRows();
+                    applyAndPreview();
+                });
+
+        addDivider(petCardContainer);
+        addRowLabel(petCardContainer, "选择萌宠角色", "按当前版本展示可用萌宠角色与专属皮肤");
         HorizontalScrollView packHsv = new HorizontalScrollView(this);
         packHsv.setHorizontalScrollBarEnabled(false);
         packRowContainer = new LinearLayout(this);
@@ -515,8 +628,8 @@ public final class MainActivity extends Activity {
         refreshPetCardOpacity();
 
         // 6. 卡片四：智能防打扰
-        addSectionHeader(root, "智能防打扰");
-        LinearLayout guardCard = makeCard(root);
+        addSectionHeader(notifyWorkspaceContainer, "智能防打扰");
+        LinearLayout guardCard = makeCard(notifyWorkspaceContainer);
 
         addSwitchRow(guardCard,
                 "口袋与扣桌防误亮",
@@ -613,9 +726,361 @@ public final class MainActivity extends Activity {
                 });
 
         // 7. 底部极简折叠项：特殊厚壳精细微调
-        buildCollapsedFineTuneFooter(root);
+        buildCollapsedFineTuneFooter(notifyWorkspaceContainer);
 
         return outer;
+    }
+
+    /** 独立「来电接管」专属工作区（与「息屏通知」1:1 视觉语言统一：顶部实时预览卡 + 接管设置 + 来电萌宠 + 来电光效） */
+    private void buildCallWorkspace(LinearLayout parent) {
+        // 1. 顶部 1:1 实时外屏来电预览卡（与通知页 buildLivePreviewCard 保持完全一致的尺寸、圆角与按钮排布）
+        LinearLayout previewCard = makeCard(parent);
+        callHeroPreviewCard = previewCard;
+        previewCard.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        int previewW = dp(188);
+        int previewH = Math.round(previewW * (CameraGeometry.REF_H / CameraGeometry.REF_W));
+
+        FrameLayout frame = new FrameLayout(this);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(previewW, previewH);
+        flp.topMargin = dp(2);
+        flp.bottomMargin = dp(8);
+        frame.setLayoutParams(flp);
+        frame.setBackground(pillBg(0xFF000000, dark ? 0xFF2B3245 : 0xFFDCE1EC, 24));
+        frame.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(24));
+            }
+        });
+        frame.setClipToOutline(true);
+        frame.setOnClickListener(v -> triggerCallLivePreview());
+        previewCard.addView(frame);
+
+        callMiniPreviewView = new com.fliphalo.app.engine.CallTakeoverView(this);
+        callMiniPreviewView.setConfig(cfg);
+        callMiniPreviewView.setMiniPreviewMode(true);
+        frame.addView(callMiniPreviewView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        callHeroNowPlayingLabel = new TextView(this);
+        callHeroNowPlayingLabel.setText("正在预览：Gemini · 随机来电秀");
+        callHeroNowPlayingLabel.setTextSize(12f);
+        callHeroNowPlayingLabel.setTextColor(cSub);
+        callHeroNowPlayingLabel.setGravity(Gravity.CENTER);
+        callHeroNowPlayingLabel.setPadding(0, 0, 0, dp(10));
+        previewCard.addView(callHeroNowPlayingLabel);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        previewCard.addView(btnRow);
+
+        TextView btnFullCall = makeActionButton("全屏来电预览", cAccent, cAccentText, 0, 5);
+        btnFullCall.setOnClickListener(v -> triggerCallLivePreview());
+        btnRow.addView(btnFullCall);
+
+        TextView btnNextCall = makeActionButton("↻ 换一个动作", cTrack, cText, 5, 0);
+        btnNextCall.setOnClickListener(v -> refreshCallMiniPreview(true));
+        btnRow.addView(btnNextCall);
+
+        // 2. 卡片一：接管设置（对应通知页「提醒方式」）
+        addSectionHeader(parent, "接管设置");
+        LinearLayout callSwitchCard = makeCard(parent);
+
+        addSwitchRow(callSwitchCard,
+                "启用外屏系统电话接管",
+                "合盖收到系统/运营商来电时，自动接管外屏显示纯黑 OLED 极光与 24fps 来电萌宠",
+                cfg.callTakeoverEnabled,
+                checked -> {
+                    cfg.callTakeoverEnabled = checked;
+                    cfg.saveAndSync(this);
+                });
+
+        addDivider(callSwitchCard);
+        addSwitchRow(callSwitchCard,
+                "跟随系统方向锁定",
+                "来电仅支持竖屏 0°/180°（绝不横屏）；开启后尊重系统方向锁，关闭时响铃期间随拿取实时翻转",
+                cfg.followRotationLock,
+                checked -> {
+                    cfg.followRotationLock = checked;
+                    cfg.saveAndSync(this);
+                });
+
+        // 3. 卡片二：来电萌宠（9 大主力角色 × 3 种来电专属 24fps 动效，与通知页完全独立）
+        addSectionHeader(parent, "来电萌宠");
+        LinearLayout callPetCard = makeCard(parent);
+
+        addRowLabel(callPetCard, "选择来电角色", "9 大角色全部内置 24fps 亮相+循环双段来电秀，与通知角色互不干扰");
+        HorizontalScrollView roleHsv = new HorizontalScrollView(this);
+        roleHsv.setHorizontalScrollBarEnabled(false);
+        callRoleRowContainer = new LinearLayout(this);
+        callRoleRowContainer.setOrientation(LinearLayout.HORIZONTAL);
+        callRoleRowContainer.setPadding(dp(2), dp(6), dp(2), dp(4));
+        roleHsv.addView(callRoleRowContainer);
+        callPetCard.addView(roleHsv);
+        rebuildCallRoleRow();
+
+        addDivider(callPetCard);
+        addRowLabel(callPetCard, "来电动作", "每次来电先播 1 秒探头亮相，再无缝切入持续招手循环");
+        addSegmentRow(callPetCard,
+                CALL_ACT_LABELS,
+                indexOfStr(CALL_ACT_KEYS, cfg.callActionId, 0),
+                idx -> {
+                    cfg.callActionId = CALL_ACT_KEYS[idx];
+                    cfg.saveAndSync(this);
+                    refreshCallMiniPreview(false);
+                });
+
+        // 4. 卡片三：来电光效（保护壳贴合与亮度共用全局硬件设置，来电专属独立配色）
+        addSectionHeader(parent, "来电光效");
+        LinearLayout callHaloCard = makeCard(parent);
+
+        addRowLabel(callHaloCard, "来电光效配色", "保护壳贴合与光效亮度自动沿用全局机身设置，此处可单独区分来电光色");
+        buildCallColorPaletteRow(callHaloCard);
+
+        // 若默认进入就是来电页，立即起播预览；否则待切到该 Tab 时再起播省电
+        if (activeWorkspaceTab == 1) {
+            refreshCallMiniPreview(false);
+        }
+    }
+
+    private void triggerCallLivePreview() {
+        cfg.saveAndSync(this);
+        Intent it = new Intent(FlipHaloBridge.ACTION_PREVIEW_CALL);
+        it.putExtra(FlipHaloBridge.EXTRA_CONFIG_JSON, cfg.toJson());
+        sendBroadcast(it);
+        Toast.makeText(MainActivity.this, "已触发外屏模拟来电（点击红/绿按钮退出）", Toast.LENGTH_SHORT).show();
+    }
+
+    private void rebuildCallRoleRow() {
+        if (callRoleRowContainer == null) return;
+        callRoleRowContainer.removeAllViews();
+        List<CharacterPackManager.CharacterPack> allPacks = CharacterPackManager.listPacks(this, cfg);
+        List<CharacterPackManager.RoleGroup> roles = CharacterPackManager.groupPacksByRole(allPacks);
+        String curRole = (cfg.callRoleId != null && !cfg.callRoleId.isEmpty()) ? cfg.callRoleId : "gemini";
+        for (CharacterPackManager.RoleGroup role : roles) {
+            boolean selected = role.roleId.equals(curRole);
+            CharacterPackManager.CharacterPack defaultPack = role.skins.get(0);
+            LinearLayout card = makeRoleCard(role, defaultPack, selected);
+            card.setOnClickListener(v -> {
+                if (role.roleId.equals(cfg.callRoleId)) return;
+                cfg.callRoleId = role.roleId;
+                cfg.saveAndSync(this);
+                rebuildCallRoleRow();
+                refreshCallMiniPreview(false);
+            });
+            callRoleRowContainer.addView(card);
+        }
+    }
+
+    private void buildCallColorPaletteRow(LinearLayout card) {
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(4), dp(2), dp(4));
+        hsv.addView(row);
+        card.addView(hsv);
+
+        callColorDotViews.clear();
+        for (int c : HaloConfig.PRESET_COLORS) {
+            TextView dot = new TextView(this);
+            int sz = dp(34);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sz, sz);
+            lp.rightMargin = dp(10);
+            dot.setLayoutParams(lp);
+            dot.setGravity(Gravity.CENTER);
+            dot.setTextSize(14f);
+            dot.setTypeface(null, Typeface.BOLD);
+            dot.setTag(c);
+            dot.setOnClickListener(v -> {
+                cfg.callColor = c;
+                refreshCallColorDots();
+                cfg.saveAndSync(this);
+                if (callMiniPreviewView != null) {
+                    callMiniPreviewView.setConfig(cfg);
+                }
+                if (callStickyPreviewView != null && callStickyDocked) {
+                    callStickyPreviewView.setConfig(cfg);
+                }
+            });
+            callColorDotViews.add(dot);
+            row.addView(dot);
+        }
+        refreshCallColorDots();
+    }
+
+    private void refreshCallColorDots() {
+        for (TextView dot : callColorDotViews) {
+            int c = (Integer) dot.getTag();
+            boolean sel = (c == cfg.callColor);
+            boolean isLightDot = isLightColor(c);
+            if (sel) {
+                GradientDrawable halo = new GradientDrawable();
+                halo.setShape(GradientDrawable.OVAL);
+                halo.setColor(0x00000000);
+                halo.setStroke(dp(2), cText);
+                GradientDrawable inner = new GradientDrawable();
+                inner.setShape(GradientDrawable.OVAL);
+                inner.setColor(c);
+                if (c == 0xFFFFFFFF && !dark) inner.setStroke(1, 0xFFD1D5DB);
+                LayerDrawable ld = new LayerDrawable(new Drawable[]{halo, inner});
+                int inset = dp(3);
+                ld.setLayerInset(1, inset, inset, inset, inset);
+                dot.setBackground(ld);
+                dot.setText("✓");
+                dot.setTextColor(isLightDot ? 0xFF111827 : 0xFFFFFFFF);
+            } else {
+                GradientDrawable inner = new GradientDrawable();
+                inner.setShape(GradientDrawable.OVAL);
+                inner.setColor(c);
+                if (c == 0xFFFFFFFF && !dark) inner.setStroke(1, 0xFFD1D5DB);
+                LayerDrawable ld = new LayerDrawable(new Drawable[]{inner});
+                int inset = dp(3);
+                ld.setLayerInset(0, inset, inset, inset, inset);
+                dot.setBackground(ld);
+                dot.setText("");
+            }
+        }
+    }
+
+    private void refreshCallMiniPreview(boolean forceNextAction) {
+        if (callMiniPreviewView == null) return;
+        String[] pool = {"call_peek", "call_handset", "call_dance"};
+        String targetAct;
+        if (!forceNextAction && !"random".equals(cfg.callActionId)) {
+            targetAct = cfg.callActionId;
+        } else {
+            int curIdx = 0;
+            for (int i = 0; i < pool.length; i++) {
+                if (pool[i].equals(lastPreviewedCallActionId)) {
+                    curIdx = i;
+                    break;
+                }
+            }
+            targetAct = pool[(curIdx + 1) % pool.length];
+        }
+        lastPreviewedCallActionId = targetAct;
+        String actLabel = CALL_ACT_LABELS[indexOfStr(CALL_ACT_KEYS, targetAct, 1)];
+        String roleName = cfg.callRoleId != null ? cfg.callRoleId.toUpperCase(java.util.Locale.US) : "GEMINI";
+        if (callStickyDocked && callStickyPreviewView != null) {
+            callStickyPreviewView.reloadMiniPreview(cfg, targetAct);
+        } else {
+            callMiniPreviewView.reloadMiniPreview(cfg, targetAct);
+        }
+        if (callHeroNowPlayingLabel != null) {
+            callHeroNowPlayingLabel.setText("正在预览：" + roleName + " · " + actLabel);
+        }
+        if (callStickyNowPlayingLabel != null) {
+            callStickyNowPlayingLabel.setText(roleName + " · " + actLabel);
+        }
+    }
+
+    private LinearLayout buildCallStickyFloatingPreviewBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(pillBg(cCard, dark ? 0xFF333B52 : 0xFFD9E0EE, 18));
+        bar.setPadding(dp(12), dp(10), dp(12), dp(10));
+        bar.setElevation(dp(10));
+
+        int pw = dp(84);
+        int ph = Math.round(pw * (CameraGeometry.REF_H / CameraGeometry.REF_W));
+        FrameLayout frame = new FrameLayout(this);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(pw, ph);
+        flp.rightMargin = dp(12);
+        frame.setLayoutParams(flp);
+        frame.setBackground(pillBg(0xFF000000, dark ? 0xFF2B3245 : 0xFFDCE1EC, 14));
+        frame.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(14));
+            }
+        });
+        frame.setClipToOutline(true);
+        frame.setOnClickListener(v -> triggerCallLivePreview());
+        bar.addView(frame);
+
+        callStickyPreviewView = new com.fliphalo.app.engine.CallTakeoverView(this);
+        callStickyPreviewView.setConfig(cfg);
+        callStickyPreviewView.setMiniPreviewMode(true);
+        frame.addView(callStickyPreviewView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout infoCol = new LinearLayout(this);
+        infoCol.setOrientation(LinearLayout.VERTICAL);
+        infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bar.addView(infoCol);
+
+        TextView head = new TextView(this);
+        head.setText("来电实时预览");
+        head.setTextSize(13f);
+        head.setTypeface(null, Typeface.BOLD);
+        head.setTextColor(cText);
+        infoCol.addView(head);
+
+        callStickyNowPlayingLabel = new TextView(this);
+        callStickyNowPlayingLabel.setText("切换角色或动作即可实时播放");
+        callStickyNowPlayingLabel.setTextSize(12.5f);
+        callStickyNowPlayingLabel.setTypeface(null, Typeface.BOLD);
+        callStickyNowPlayingLabel.setTextColor(cAccent);
+        callStickyNowPlayingLabel.setSingleLine(true);
+        callStickyNowPlayingLabel.setPadding(0, dp(4), 0, dp(8));
+        infoCol.addView(callStickyNowPlayingLabel);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        infoCol.addView(actions);
+
+        TextView replayBtn = new TextView(this);
+        replayBtn.setText("↻ 换动作");
+        replayBtn.setTextSize(12f);
+        replayBtn.setTypeface(null, Typeface.BOLD);
+        replayBtn.setTextColor(cText);
+        replayBtn.setGravity(Gravity.CENTER);
+        replayBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+        replayBtn.setBackground(pillBg(cTrack, 0, 10));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rlp.rightMargin = dp(8);
+        replayBtn.setLayoutParams(rlp);
+        replayBtn.setOnClickListener(v -> refreshCallMiniPreview(true));
+        actions.addView(replayBtn);
+
+        TextView fullBtn = new TextView(this);
+        fullBtn.setText("全屏预览");
+        fullBtn.setTextSize(12f);
+        fullBtn.setTypeface(null, Typeface.BOLD);
+        fullBtn.setTextColor(cAccentText);
+        fullBtn.setGravity(Gravity.CENTER);
+        fullBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+        fullBtn.setBackground(pillBg(cAccent, 0, 10));
+        fullBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        fullBtn.setOnClickListener(v -> triggerCallLivePreview());
+        actions.addView(fullBtn);
+
+        return bar;
+    }
+
+    private void setCallStickyDocked(boolean dock) {
+        if (activeWorkspaceTab != 1) dock = false;
+        if (callStickyDocked == dock || callStickyPreviewCard == null) return;
+        callStickyDocked = dock;
+        if (dock) {
+            if (callMiniPreviewView != null) callMiniPreviewView.stopAndRelease();
+            callStickyPreviewCard.setVisibility(View.VISIBLE);
+            if (callStickyPreviewView != null) {
+                callStickyPreviewView.reloadMiniPreview(cfg, lastPreviewedCallActionId);
+            }
+        } else {
+            callStickyPreviewCard.setVisibility(View.GONE);
+            if (callStickyPreviewView != null) callStickyPreviewView.stopAndRelease();
+            if (activeWorkspaceTab == 1 && callMiniPreviewView != null) {
+                callMiniPreviewView.reloadMiniPreview(cfg, lastPreviewedCallActionId);
+            }
+        }
     }
 
     private LinearLayout buildStickyFloatingPreviewBar() {
@@ -722,6 +1187,7 @@ public final class MainActivity extends Activity {
     }
 
     private void setStickyDocked(boolean dock) {
+        if (activeWorkspaceTab != 0) dock = false;
         if (stickyDocked == dock || stickyPreviewCard == null) return;
         stickyDocked = dock;
         if (dock) {
@@ -733,7 +1199,7 @@ public final class MainActivity extends Activity {
         } else {
             stickyPreviewCard.setVisibility(View.GONE);
             if (stickyPreviewView != null) stickyPreviewView.stopAndRelease();
-            if (miniPreviewView != null) {
+            if (activeWorkspaceTab == 0 && miniPreviewView != null) {
                 miniPreviewView.setConfig(cfg);
             }
         }
@@ -912,9 +1378,12 @@ public final class MainActivity extends Activity {
         packRowContainer.removeAllViews();
         if (skinRowContainer != null) skinRowContainer.removeAllViews();
 
-        List<CharacterPackManager.CharacterPack> packs = CharacterPackManager.listPacks(this, cfg);
+        List<CharacterPackManager.CharacterPack> packs = CharacterPackManager.listPacksForCurrentEngine(this, cfg);
         List<CharacterPackManager.RoleGroup> roles = CharacterPackManager.groupPacksByRole(packs);
-        CharacterPackManager.CharacterPack currentPack = CharacterPackManager.findPack(this, cfg, cfg.packId);
+        CharacterPackManager.CharacterPack currentPack = CharacterPackManager.findPackForCurrentEngine(this, cfg, cfg.packId);
+        if (currentPack != null && !currentPack.id.equals(cfg.packId)) {
+            cfg.packId = currentPack.id;
+        }
         String currentRoleId = (currentPack != null && currentPack.roleId != null) ? currentPack.roleId : "";
 
         CharacterPackManager.RoleGroup activeRole = null;
@@ -1079,12 +1548,20 @@ public final class MainActivity extends Activity {
                 int idx = r * cols + c;
                 if (idx >= POS_KEYS.length) break;
                 final String posKey = POS_KEYS[idx];
-                boolean sel = posKey.equals(cfg.spawnPosition);
+                CharacterPackManager.CharacterPack curPack =
+                        CharacterPackManager.findPackForCurrentEngine(this, cfg, cfg.packId);
+                boolean available = CharacterPackManager.hasAllowedActionsForPosition(curPack, posKey);
+                if (!available && posKey.equals(cfg.spawnPosition)) {
+                    cfg.spawnPosition = "random";
+                    cfg.actionId = "random";
+                }
+                boolean sel = available && posKey.equals(cfg.spawnPosition);
                 TextView btn = new TextView(this);
-                btn.setText(POS_LABELS[idx]);
-                btn.setTextSize(12.5f);
+                btn.setText(available ? POS_LABELS[idx] : (POS_LABELS[idx] + " · 无"));
+                btn.setTextSize(12.2f);
                 btn.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
-                btn.setTextColor(sel ? cAccentText : cText);
+                btn.setTextColor(sel ? cAccentText : (available ? cText : cSub));
+                btn.setAlpha(available ? 1f : 0.42f);
                 btn.setGravity(Gravity.CENTER);
                 btn.setSingleLine(true);
                 btn.setPadding(dp(4), dp(9), dp(4), dp(9));
@@ -1093,26 +1570,30 @@ public final class MainActivity extends Activity {
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 if (c > 0) blp.leftMargin = dp(8);
                 btn.setLayoutParams(blp);
-                btn.setOnClickListener(v -> {
-                    cfg.spawnPosition = posKey;
-                    // 若当前已指定了某动作，检查它在新位置下是否合法；不合法则自动切回「随机动作」
-                    if (!"random".equals(cfg.actionId)) {
-                        CharacterPackManager.CharacterPack pack =
-                                CharacterPackManager.findPack(this, cfg, cfg.packId);
-                        List<CharacterPackManager.ActionSpec> allowed =
-                                CharacterPackManager.getAllowedActions(pack, cfg.spawnPosition);
-                        boolean stillValid = false;
-                        for (CharacterPackManager.ActionSpec a : allowed) {
-                            if (a.id.equals(cfg.actionId)) { stillValid = true; break; }
+                btn.setEnabled(available);
+                btn.setClickable(available);
+                if (available) {
+                    btn.setOnClickListener(v -> {
+                        cfg.spawnPosition = posKey;
+                        // 若当前已指定了某动作，检查它在新位置下是否合法；不合法则自动切回「随机动作」
+                        if (!"random".equals(cfg.actionId)) {
+                            CharacterPackManager.CharacterPack pack =
+                                    CharacterPackManager.findPackForCurrentEngine(this, cfg, cfg.packId);
+                            List<CharacterPackManager.ActionSpec> allowed =
+                                    CharacterPackManager.getAllowedActions(pack, cfg.spawnPosition);
+                            boolean stillValid = false;
+                            for (CharacterPackManager.ActionSpec a : allowed) {
+                                if (a.id.equals(cfg.actionId)) { stillValid = true; break; }
+                            }
+                            if (!stillValid) {
+                                cfg.actionId = "random";
+                            }
                         }
-                        if (!stillValid) {
-                            cfg.actionId = "random";
-                        }
-                    }
-                    rebuildPositionGrid();
-                    rebuildActionRow();
-                    applyAndPreview();
-                });
+                        rebuildPositionGrid();
+                        rebuildActionRow();
+                        applyAndPreview();
+                    });
+                }
                 row.addView(btn);
             }
         }
@@ -1122,7 +1603,7 @@ public final class MainActivity extends Activity {
     private void rebuildActionRow() {
         if (actionGridContainer == null) return;
         actionGridContainer.removeAllViews();
-        CharacterPackManager.CharacterPack pack = CharacterPackManager.findPack(this, cfg, cfg.packId);
+        CharacterPackManager.CharacterPack pack = CharacterPackManager.findPackForCurrentEngine(this, cfg, cfg.packId);
         List<CharacterPackManager.ActionSpec> allowed =
                 CharacterPackManager.getAllowedActions(pack, cfg.spawnPosition);
 
@@ -1284,7 +1765,10 @@ public final class MainActivity extends Activity {
 
     private void applyAndPreview() {
         cfg.saveAndSync(this);
-        if (stickyDocked && stickyPreviewView != null) {
+        if (activeWorkspaceTab == 1) {
+            setStickyDocked(false);
+            refreshCallMiniPreview(false);
+        } else if (stickyDocked && stickyPreviewView != null) {
             stickyPreviewView.setConfig(cfg);
         } else if (miniPreviewView != null) {
             miniPreviewView.setConfig(cfg);

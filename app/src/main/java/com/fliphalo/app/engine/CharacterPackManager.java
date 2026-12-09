@@ -267,6 +267,95 @@ public final class CharacterPackManager {
         return packs.isEmpty() ? null : packs.get(0);
     }
 
+    /** 检查指定角色包的指定动作是否已内置新版 24fps 流畅动画资源 */
+    public static boolean hasFluidNotifyAsset(Context ctx, CharacterPack pack, String actionId) {
+        if (ctx == null || pack == null || actionId == null || actionId.isEmpty()) return false;
+        byte[] b = readPackFileBytes(ctx, pack, "fluid/" + actionId + ".track.json");
+        return b != null && b.length > 0;
+    }
+
+    /** 新版 24fps 动作真实物理边框归属（杜绝如小猫飞扑被强塞到镜头旁/底部边框等穿帮重复） */
+    private static List<String> resolveFluidAllowedPositions(ActionSpec a) {
+        String id = a != null && a.id != null ? a.id : "";
+        if ("hd_camera_lift".equals(id)) {
+            return Collections.singletonList("camera");
+        }
+        if ("hd_right_float".equals(id) || "hd_side_signature".equals(id) || "hd_swim_glide".equals(id)) {
+            return Collections.singletonList("right_edge");
+        }
+        if ("hd_top_drop".equals(id) || "hd_top_swim_drop".equals(id)) {
+            return Collections.singletonList("top_edge");
+        }
+        if ("hd_bottom_search".equals(id)) {
+            return Collections.singletonList("bottom_edge");
+        }
+        if ("mini_sprint_carry".equals(id) || "mini_hop_catch".equals(id) || "cat_pounce".equals(id)) {
+            return Collections.singletonList("left_edge");
+        }
+        return a != null ? new ArrayList<>(a.allowedPositions) : Collections.emptyList();
+    }
+
+    /**
+     * 按当前「新版 / 旧版」引擎返回可用角色包列表：
+     * - 旧版（!useFluidAnim）：返回全部 9 角色 × 17 套皮肤 × 全部旧版动作；
+     * - 新版（useFluidAnim）：仅返回实际包含新版 24fps 流畅动画资源的皮肤与动作，并按真实物理边框严格归属位置。
+     */
+    public static List<CharacterPack> listPacksForCurrentEngine(Context ctx, HaloConfig cfg) {
+        List<CharacterPack> all = listPacks(ctx, cfg);
+        if (cfg == null || !cfg.useFluidAnim) return all;
+        List<CharacterPack> fluidOnly = new ArrayList<>();
+        for (CharacterPack p : all) {
+            List<ActionSpec> kept = new ArrayList<>();
+            for (ActionSpec a : p.actions) {
+                if (hasFluidNotifyAsset(ctx, p, a.id)) {
+                    ActionSpec cloned = new ActionSpec();
+                    cloned.id = a.id;
+                    cloned.label = a.label;
+                    cloned.desc = a.desc;
+                    cloned.choreography = a.choreography;
+                    cloned.entryAsset = a.entryAsset;
+                    cloned.mainAsset = a.mainAsset;
+                    cloned.allowedPositions.addAll(resolveFluidAllowedPositions(a));
+                    kept.add(cloned);
+                }
+            }
+            if (!kept.isEmpty()) {
+                CharacterPack copy = new CharacterPack();
+                copy.id = p.id;
+                copy.roleId = p.roleId;
+                copy.roleName = p.roleName;
+                copy.skinName = p.skinName;
+                copy.name = p.name;
+                copy.author = p.author;
+                copy.isChoreoPack = p.isChoreoPack;
+                copy.basePath = p.basePath;
+                copy.actions = kept;
+                fluidOnly.add(copy);
+            }
+        }
+        return fluidOnly.isEmpty() ? all : fluidOnly;
+    }
+
+    /** 检查当前角色包在指定位置下是否真的存在可用动作（不做兜底强塞，用于置灰无动作的位置按钮） */
+    public static boolean hasAllowedActionsForPosition(CharacterPack pack, String spawnPos) {
+        if (pack == null || pack.actions.isEmpty()) return false;
+        if (spawnPos == null || spawnPos.isEmpty() || "random".equals(spawnPos)) return true;
+        for (ActionSpec a : pack.actions) {
+            if (a.allowedPositions.isEmpty() || a.allowedPositions.contains(spawnPos)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static CharacterPack findPackForCurrentEngine(Context ctx, HaloConfig cfg, String packId) {
+        List<CharacterPack> packs = listPacksForCurrentEngine(ctx, cfg);
+        for (CharacterPack p : packs) {
+            if (p.id.equals(packId)) return p;
+        }
+        return packs.isEmpty() ? null : packs.get(0);
+    }
+
     public static List<ActionSpec> getAllowedActions(CharacterPack pack, String spawnPos) {
         if (pack == null) return Collections.emptyList();
         if (spawnPos == null || spawnPos.isEmpty() || "random".equals(spawnPos)) {
@@ -349,17 +438,62 @@ public final class CharacterPackManager {
         if (ctx == null || pack == null || relativeFile == null || relativeFile.isEmpty()) {
             return null;
         }
-        String assetRel = pack.basePath + "/" + relativeFile;
+        return readRawAssetBytes(ctx, pack.basePath + "/" + relativeFile);
+    }
+
+    /** 通用跨进程读取 assets 下任意相对路径文件（例如 call/gemini/call_peek.meta.json） */
+    public static byte[] readRawAssetBytes(Context ctx, String assetRel) {
+        if (ctx == null || assetRel == null || assetRel.isEmpty()) return null;
         boolean inModuleApp = FlipHaloBridge.MODULE_PKG.equals(ctx.getPackageName());
         if (inModuleApp) {
             try (InputStream is = ctx.getAssets().open(assetRel)) {
                 return readAllBytes(is);
-            } catch (Throwable t) {
-                logDiag("readPackFileBytes(app) err (" + assetRel + "): " + t);
+            } catch (Throwable ignored) {
                 return null;
             }
         }
         return readModuleAssetBytes(ctx, assetRel);
+    }
+
+    /** 通用跨进程加载 assets 下任意透明 Animated WebP（如来电秀 intro/loop 或消息 fluid 动画） */
+    public static Drawable loadRawAssetDrawable(Context ctx, String assetRel) {
+        if (ctx == null || assetRel == null || assetRel.isEmpty()) return null;
+        boolean inModuleApp = FlipHaloBridge.MODULE_PKG.equals(ctx.getPackageName());
+        if (inModuleApp) {
+            try {
+                ImageDecoder.Source src = ImageDecoder.createSource(ctx.getAssets(), assetRel);
+                Drawable d = ImageDecoder.decodeDrawable(src);
+                if (d instanceof AnimatedImageDrawable) {
+                    ((AnimatedImageDrawable) d).setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
+                }
+                return d;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+        byte[] bytes = readModuleAssetBytes(ctx, assetRel);
+        if (bytes == null || bytes.length == 0) return null;
+        Context cacheOwner = sHostAppContext != null ? sHostAppContext : ctx;
+        try {
+            File cacheDir = new File(cacheOwner.getCacheDir(), "fliphalo_packs");
+            if (!cacheDir.exists()) cacheDir.mkdirs();
+            String safeName = (assetRel + "_" + bytes.length).replace('/', '_');
+            File outFile = new File(cacheDir, safeName);
+            if (!outFile.exists() || outFile.length() != bytes.length) {
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    fos.write(bytes);
+                }
+            }
+            ImageDecoder.Source src = ImageDecoder.createSource(outFile);
+            Drawable d = ImageDecoder.decodeDrawable(src);
+            if (d instanceof AnimatedImageDrawable) {
+                ((AnimatedImageDrawable) d).setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
+            }
+            return d;
+        } catch (Throwable t) {
+            logDiag("loadRawAssetDrawable err (" + assetRel + "): " + t);
+            return null;
+        }
     }
 
     /**

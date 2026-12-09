@@ -9,10 +9,11 @@ public final class FlipHaloBridge {
     public static final String SYSTEMUI_PKG = "com.android.systemui";
 
     /** 与 AndroidManifest.xml versionCode 保持同步，用于精确核对系统界面已加载的代码版本 */
-    public static final int MODULE_VERSION_CODE = 103;
+    public static final int MODULE_VERSION_CODE = 104;
 
     public static final String ACTION_SYNC_CONFIG = "com.fliphalo.ACTION_SYNC_CONFIG";
     public static final String ACTION_PREVIEW = "com.fliphalo.ACTION_PREVIEW";
+    public static final String ACTION_PREVIEW_CALL = "com.fliphalo.ACTION_PREVIEW_CALL";
     public static final String ACTION_PING = "com.fliphalo.ACTION_PING";
     public static final String ACTION_PONG = "com.fliphalo.ACTION_PONG";
     public static final String ACTION_RESTART_SYSUI = "com.fliphalo.ACTION_RESTART_SYSUI";

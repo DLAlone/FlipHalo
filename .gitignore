@@ -10,3 +10,7 @@ local.properties
 *.iml
 .idea/
 .gradle/
+_omni_batch/
+_omni_call_batch/
+_omni_matched/
+_omni_webp/

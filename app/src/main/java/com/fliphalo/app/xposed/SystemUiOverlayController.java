@@ -1,7 +1,9 @@
 package com.fliphalo.app.xposed;
 
+import android.app.ActivityOptions;
 import android.app.KeyguardManager;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -12,7 +14,10 @@ import android.graphics.Canvas;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.Icon;
+import android.hardware.SensorEventListener;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
@@ -20,13 +25,18 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.Process;
 import android.os.SystemClock;
+import android.telecom.TelecomManager;
+import android.telephony.TelephonyManager;
 import android.view.Display;
 import android.view.View;
 import android.view.WindowManager;
 
+import com.fliphalo.app.core.CallTakeoverDetector;
 import com.fliphalo.app.core.FoldedSensorGuard;
 import com.fliphalo.app.core.HaloConfig;
+import com.fliphalo.app.engine.CallTakeoverView;
 import com.fliphalo.app.engine.CharacterPackManager;
+import com.fliphalo.app.engine.FluidAnimClip;
 import com.fliphalo.app.engine.HaloRenderView;
 
 import java.lang.reflect.Field;
@@ -57,6 +67,16 @@ public final class SystemUiOverlayController {
     private WindowManager activeWm;
     private HaloRenderView activeView;
     private boolean weWokeScreen = false;
+
+    // 活跃来电接管覆盖窗状态（v1.0.4 系统电话专享）
+    private WindowManager activeCallWm;
+    private CallTakeoverView activeCallView;
+    private CallTakeoverDetector.CallInfo activeCallInfo;
+    private SensorEventListener callUprightTracker = null;
+    private boolean isCallPreviewSession = false;
+    private long activeCallStartedAtMs = 0L;
+    private Runnable callWatchdogRunnable = null;
+    private Runnable callUnfoldPoller = null;
     private boolean isPreviewSession = false;
     private long overlayStartedAtMs = 0L;
     private Runnable pendingRemoveRunnable = null;
@@ -166,6 +186,13 @@ public final class SystemUiOverlayController {
                     }
                     boolean burst = intent.getBooleanExtra(FlipHaloBridge.EXTRA_BURST_DEMO, false);
                     mainHandler.post(() -> startPreviewDemo(burst));
+                } else if (FlipHaloBridge.ACTION_PREVIEW_CALL.equals(action)) {
+                    String json = intent.getStringExtra(FlipHaloBridge.EXTRA_CONFIG_JSON);
+                    if (json != null && !json.isEmpty()) {
+                        config = HaloConfig.fromJson(json);
+                        HaloConfig.saveSysUiCache(sysuiCtx, json);
+                    }
+                    mainHandler.post(SystemUiOverlayController.this::startCallPreviewDemo);
                 } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
                     lastScreenOnMs = SystemClock.elapsedRealtime();
                 } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
@@ -183,7 +210,12 @@ public final class SystemUiOverlayController {
                         XposedBridge.log(TAG + ": ignored stale ACTION_SCREEN_OFF (" + elapsedSinceStart + "ms)");
                         return;
                     }
-                    mainHandler.post(() -> dismissOverlay(false));
+                    mainHandler.post(() -> {
+                        dismissOverlay(false);
+                        if (activeCallView != null && (SystemClock.elapsedRealtime() - activeCallStartedAtMs) >= 1500L) {
+                            dismissCallOverlay("screen_off");
+                        }
+                    });
                 }
             }
         };
@@ -192,6 +224,7 @@ public final class SystemUiOverlayController {
         f.addAction(FlipHaloBridge.ACTION_PING);
         f.addAction(FlipHaloBridge.ACTION_RESTART_SYSUI);
         f.addAction(FlipHaloBridge.ACTION_PREVIEW);
+        f.addAction(FlipHaloBridge.ACTION_PREVIEW_CALL);
         f.addAction(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_USER_PRESENT);
@@ -238,6 +271,10 @@ public final class SystemUiOverlayController {
     }
 
     private void handleRealNotificationOnMain(String pkg) {
+        if (activeCallView != null) {
+            releaseTriggerWakeLock();
+            return;
+        }
         HaloConfig cfg = this.config != null ? this.config : new HaloConfig();
         if (cfg.mode == HaloConfig.MODE_OFF) {
             releaseTriggerWakeLock();
@@ -370,18 +407,22 @@ public final class SystemUiOverlayController {
         showOverlay(cfg, c1, "微信", wxIcon, false, false, true, false);
 
         if (burst) {
+            // 1. 播放中段（1.4s）模拟群消息突发切色（流光瞬间切 QQ 蓝并续命，不打断当前萌宠动作）
             pendingDemoRunnables[0] = () -> {
                 if (activeView != null) {
                     activeView.triggerBurstHaloReset(0xFF38BDF8, "QQ", qqIcon);
+                    armHardWatchdog(activeWm, activeView);
                 }
             };
+            // 2. 首条动作播完（4.15s）无缝衔接第二条连续消息：萌宠立刻再次登场举起 QQ 图标 + 蓝紫流光！
             pendingDemoRunnables[1] = () -> {
                 if (activeView != null) {
-                    activeView.triggerBurstHaloReset(0xFF9B72FF, "飞书", thirdIcon);
+                    activeView.startAlert(0xFF38BDF8, "QQ", qqIcon, false, false);
+                    armHardWatchdog(activeWm, activeView);
                 }
             };
-            mainHandler.postDelayed(pendingDemoRunnables[0], 1150L);
-            mainHandler.postDelayed(pendingDemoRunnables[1], 2300L);
+            mainHandler.postDelayed(pendingDemoRunnables[0], 1400L);
+            mainHandler.postDelayed(pendingDemoRunnables[1], 4150L);
         }
     }
 
@@ -706,6 +747,340 @@ public final class SystemUiOverlayController {
             m2.invoke(pm, now);
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": goToSleep failed: " + t);
+        }
+    }
+
+    // ==================== v1.0.4 外屏来电接管（测试版） ====================
+
+    public void startCallPreviewDemo() {
+        CallTakeoverDetector.CallInfo demo = new CallTakeoverDetector.CallInfo(
+                "fliphalo:preview_call",
+                "com.android.incallui",
+                CallTakeoverDetector.TYPE_SYSTEM_PHONE,
+                "系统来电（模拟预览）",
+                "林小夏",
+                "上海 移动 · 卡1",
+                0xFF22C55E,
+                false,
+                null, null, null, null, null
+        );
+        showCallTakeoverOnMain(demo, true);
+    }
+
+    public void onIncomingCall(final CallTakeoverDetector.CallInfo info) {
+        if (info == null) return;
+        mainHandler.post(() -> showCallTakeoverOnMain(info, false));
+    }
+
+    public void onCallEnded(final String sbnKey, final String reason) {
+        mainHandler.post(() -> {
+            if (activeCallView == null || activeCallInfo == null || isCallPreviewSession) return;
+            if (sbnKey == null || sbnKey.equals(activeCallInfo.sbnKey)) {
+                dismissCallOverlay(reason != null ? reason : "ended");
+            }
+        });
+    }
+
+    private static int toVerticalCallDeg(int deg) {
+        return (deg == 180) ? 180 : 0;
+    }
+
+    private void showCallTakeoverOnMain(final CallTakeoverDetector.CallInfo info, final boolean isPreview) {
+        HaloConfig cfg = this.config != null ? this.config : new HaloConfig();
+        if (!isPreview && !cfg.callTakeoverEnabled) {
+            return;
+        }
+        if (!isPreview && !FoldedSensorGuard.isFolded(sysuiCtx)) {
+            XposedBridge.log(TAG + ": [CALL] skipped (phone unfolded) " + info.sourceLabel);
+            return;
+        }
+
+        // 若同一来电通知刷新，原地更新信息，避免闪烁
+        if (activeCallView != null && activeCallInfo != null && info.sbnKey.equals(activeCallInfo.sbnKey)) {
+            activeCallInfo = info;
+            Bitmap av = loadIconBitmapSafely(info.largeIcon);
+            activeCallView.bindCall(info, null, av, null, null);
+            return;
+        }
+
+        // 优先清理普通消息光效窗或旧来电窗
+        if (activeView != null) {
+            dismissOverlay(false);
+        }
+        if (activeCallView != null) {
+            dismissCallOverlay("replaced_by_new_call");
+        }
+
+        WindowManager wm = (WindowManager) sysuiCtx.getSystemService(Context.WINDOW_SERVICE);
+        if (wm == null) return;
+
+        CallTakeoverView callView = new CallTakeoverView(sysuiCtx);
+        callView.setConfig(cfg);
+
+        // 来电方向规则（与消息通知区分）：
+        // 1. 仅支持上下两向（0° / 180°），绝不横屏 90°/270°；
+        // 2. 开启系统方向锁定 -> 严格跟随系统方向；
+        // 3. 未开启方向锁定 -> 初始读最后一次放下方向（夹紧到 0°/180°），且响铃期间随拿手机习惯实时上下自适应翻转！
+        boolean obeyRotationLock = cfg.followRotationLock && FoldedSensorGuard.isSystemRotationLocked(sysuiCtx);
+        if (obeyRotationLock) {
+            callView.setUprightDegrees(-1);
+        } else {
+            int initDeg = FoldedSensorGuard.getLastKnownCoverDeg();
+            callView.setUprightDegrees(initDeg < 0 ? 0 : toVerticalCallDeg(initDeg));
+            callUprightTracker = FoldedSensorGuard.registerUprightTracker(sysuiCtx, deg -> {
+                if (deg == 0 || deg == 180) {
+                    mainHandler.post(() -> {
+                        if (activeCallView != null) activeCallView.setUprightDegrees(deg);
+                    });
+                }
+            });
+        }
+
+        Bitmap appIcon = loadAppIconBitmap(sysuiCtx, info.packageName);
+        Bitmap callerAvatar = loadIconBitmapSafely(info.largeIcon);
+        Drawable peekPet = loadCallPeekPet(cfg);
+        FluidAnimClip.CallAnimBundle callBundle = loadCallAnimBundle(cfg);
+
+        callView.setCallActionListener(new CallTakeoverView.CallActionListener() {
+            @Override
+            public void onAccept() {
+                if (isPreview) {
+                    dismissCallOverlay("preview_accept");
+                } else {
+                    handleCallAccept(info);
+                }
+            }
+
+            @Override
+            public void onDecline() {
+                if (isPreview) {
+                    dismissCallOverlay("preview_decline");
+                } else {
+                    handleCallDecline(info);
+                }
+            }
+        });
+        callView.bindCall(info, appIcon, callerAvatar, peekPet, callBundle);
+
+        if (!attachSystemOverlay(wm, callView)) {
+            XposedBridge.log(TAG + ": [CALL] failed to attach CallTakeoverView");
+            callView.stopAndRelease();
+            if (callUprightTracker != null) {
+                FoldedSensorGuard.unregisterTracker(sysuiCtx, callUprightTracker);
+                callUprightTracker = null;
+            }
+            return;
+        }
+
+        this.activeCallWm = wm;
+        this.activeCallView = callView;
+        this.activeCallInfo = info;
+        this.isCallPreviewSession = isPreview;
+        this.activeCallStartedAtMs = SystemClock.elapsedRealtime();
+
+        // 65 秒硬超时兜底（预览模式 25 秒自动退出）
+        callWatchdogRunnable = () -> dismissCallOverlay(isPreview ? "preview_timeout" : "watchdog_65s");
+        mainHandler.postDelayed(callWatchdogRunnable, isPreview ? 25_000L : 65_000L);
+
+        if (!isPreview) {
+            // 翻盖展开 & 系统通话状态监控（400ms 轻量轮询：展开内屏或接通/挂断瞬间 0 延迟撤罩）
+            callUnfoldPoller = new Runnable() {
+                @Override
+                public void run() {
+                    if (activeCallView == null) return;
+                    if (!FoldedSensorGuard.isFolded(sysuiCtx)) {
+                        dismissCallOverlay("unfolded_to_inner_screen");
+                        return;
+                    }
+                    if ((SystemClock.elapsedRealtime() - activeCallStartedAtMs) >= 1200L) {
+                        int cs = queryTelephonyCallState();
+                        if (cs >= 0 && cs != TelephonyManager.CALL_STATE_RINGING) {
+                            dismissCallOverlay("telephony_state_" + cs);
+                            return;
+                        }
+                    }
+                    mainHandler.postDelayed(this, 400L);
+                }
+            };
+            mainHandler.postDelayed(callUnfoldPoller, 400L);
+
+            // 响铃期间抑制人脸解锁，并确保亮屏
+            armFaceUnlockSuppression(65_000L);
+            if (!isScreenInteractive()) {
+                wakeUpScreenNative();
+            }
+        }
+        XposedBridge.log(TAG + ": [CALL] CallTakeoverView attached (preview=" + isPreview
+                + ", fluid=" + (callBundle != null) + ") for " + info.sourceLabel);
+    }
+
+    private static final String[] CALL_ACTION_IDS = {"call_peek", "call_handset", "call_dance"};
+    private static final java.util.Random sCallRand = new java.util.Random();
+
+    private FluidAnimClip.CallAnimBundle loadCallAnimBundle(HaloConfig cfg) {
+        try {
+            String roleId = "gemini";
+            String actId = "random";
+            if (cfg != null) {
+                if (cfg.callRoleId != null && !cfg.callRoleId.isEmpty()) {
+                    roleId = cfg.callRoleId;
+                } else if (cfg.packId != null && !cfg.packId.isEmpty()) {
+                    int idx = cfg.packId.indexOf('_');
+                    roleId = idx > 0 ? cfg.packId.substring(0, idx) : cfg.packId;
+                }
+                if (cfg.callActionId != null && !cfg.callActionId.isEmpty()) {
+                    actId = cfg.callActionId;
+                }
+            }
+            if ("random".equals(actId)) {
+                actId = CALL_ACTION_IDS[sCallRand.nextInt(CALL_ACTION_IDS.length)];
+            }
+            FluidAnimClip.CallAnimBundle b = FluidAnimClip.loadCall(sysuiCtx, roleId, actId);
+            if (b != null) return b;
+            return FluidAnimClip.loadCall(sysuiCtx, "gemini", "call_peek");
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private int queryTelephonyCallState() {
+        try {
+            TelephonyManager tm = (TelephonyManager) sysuiCtx.getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm == null) return -1;
+            return tm.getCallState();
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    private void handleCallAccept(CallTakeoverDetector.CallInfo info) {
+        XposedBridge.log(TAG + ": [CALL] user tapped ACCEPT (" + info.sourceLabel + ")");
+        dismissCallOverlay("user_accept");
+        if (info.acceptIntent != null) {
+            sendPendingIntentSafely(info.acceptIntent, "acceptIntent");
+        } else if (info.callType == CallTakeoverDetector.TYPE_SYSTEM_PHONE) {
+            invokeTelecomMethod("acceptRingingCall");
+        } else if (info.contentIntent != null) {
+            sendPendingIntentSafely(info.contentIntent, "contentIntent_fallback");
+        } else if (info.fullScreenIntent != null) {
+            sendPendingIntentSafely(info.fullScreenIntent, "fullScreenIntent_fallback");
+        } else {
+            XposedBridge.log(TAG + ": [CALL] WARN no accept/content PendingIntent available");
+        }
+    }
+
+    private void handleCallDecline(CallTakeoverDetector.CallInfo info) {
+        XposedBridge.log(TAG + ": [CALL] user tapped DECLINE (" + info.sourceLabel + ")");
+        dismissCallOverlay("user_decline");
+        if (info.declineIntent != null) {
+            sendPendingIntentSafely(info.declineIntent, "declineIntent");
+        } else if (info.callType == CallTakeoverDetector.TYPE_SYSTEM_PHONE) {
+            invokeTelecomMethod("endCall");
+        } else if (info.contentIntent != null) {
+            sendPendingIntentSafely(info.contentIntent, "decline_open_native");
+        } else if (info.fullScreenIntent != null) {
+            sendPendingIntentSafely(info.fullScreenIntent, "decline_open_fsi");
+        }
+    }
+
+    private void dismissCallOverlay(String reason) {
+        if (callWatchdogRunnable != null) {
+            mainHandler.removeCallbacks(callWatchdogRunnable);
+            callWatchdogRunnable = null;
+        }
+        if (callUnfoldPoller != null) {
+            mainHandler.removeCallbacks(callUnfoldPoller);
+            callUnfoldPoller = null;
+        }
+        if (callUprightTracker != null) {
+            FoldedSensorGuard.unregisterTracker(sysuiCtx, callUprightTracker);
+            callUprightTracker = null;
+        }
+        final WindowManager wm = this.activeCallWm;
+        final CallTakeoverView view = this.activeCallView;
+        this.activeCallWm = null;
+        this.activeCallView = null;
+        this.activeCallInfo = null;
+        this.isCallPreviewSession = false;
+        this.activeCallStartedAtMs = 0L;
+        clearFaceUnlockSuppression();
+
+        if (view != null) {
+            XposedBridge.log(TAG + ": [CALL] dismissing CallTakeoverView reason=" + reason);
+            try { view.stopAndRelease(); } catch (Throwable ignored) {}
+            if (wm != null) {
+                try { wm.removeViewImmediate(view); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private void sendPendingIntentSafely(PendingIntent pi, String label) {
+        if (pi == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                ActivityOptions opts = ActivityOptions.makeBasic();
+                try {
+                    Method m = ActivityOptions.class.getMethod("setPendingIntentBackgroundActivityStartMode", int.class);
+                    m.invoke(opts, 1); // MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                } catch (Throwable ignored) {}
+                pi.send(sysuiCtx, 0, null, null, null, null, opts.toBundle());
+            } else {
+                pi.send();
+            }
+            XposedBridge.log(TAG + ": [CALL] sent " + label + " OK");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": [CALL] send " + label + " failed: " + t);
+            try { pi.send(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private void invokeTelecomMethod(String methodName) {
+        try {
+            TelecomManager tm = (TelecomManager) sysuiCtx.getSystemService(Context.TELECOM_SERVICE);
+            if (tm == null) return;
+            Method m = TelecomManager.class.getMethod(methodName);
+            m.invoke(tm);
+            XposedBridge.log(TAG + ": [CALL] TelecomManager." + methodName + " OK");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": [CALL] TelecomManager." + methodName + " failed: " + t);
+        }
+    }
+
+    private Drawable loadCallPeekPet(HaloConfig cfg) {
+        try {
+            CharacterPackManager.CharacterPack pack = CharacterPackManager.findPack(
+                    sysuiCtx, cfg, cfg != null ? cfg.packId : null);
+            if (pack != null) {
+                Drawable d = CharacterPackManager.loadAnimatedDrawable(sysuiCtx, pack, "edge_left_peek.webp");
+                if (d != null) return d;
+            }
+            CharacterPackManager.CharacterPack fallback = CharacterPackManager.findPack(sysuiCtx, cfg, "gemini_star");
+            if (fallback != null) {
+                return CharacterPackManager.loadAnimatedDrawable(sysuiCtx, fallback, "edge_left_peek.webp");
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": [CALL] loadCallPeekPet failed: " + t);
+        }
+        return null;
+    }
+
+    private Bitmap loadIconBitmapSafely(Icon icon) {
+        if (icon == null) return null;
+        try {
+            Drawable d = icon.loadDrawable(sysuiCtx);
+            if (d == null) return null;
+            if (d instanceof BitmapDrawable && ((BitmapDrawable) d).getBitmap() != null) {
+                return ((BitmapDrawable) d).getBitmap();
+            }
+            int w = Math.max(128, d.getIntrinsicWidth());
+            int h = Math.max(128, d.getIntrinsicHeight());
+            Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(out);
+            d.setBounds(0, 0, w, h);
+            d.draw(c);
+            return out;
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 }

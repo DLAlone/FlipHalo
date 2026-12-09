@@ -65,6 +65,13 @@ public final class HaloRenderView extends View {
     private final PetChoreographyRenderer choreoRenderer = new PetChoreographyRenderer();
     private PetChoreographyRenderer.ChoreoAssets activeChoreoAssets;
     private String loadedChoreoKey = "";
+    private FluidAnimClip activeFluidClip;
+    private String loadedFluidKey = "";
+    private final Paint fluidIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private int lastFluidBrightByte = -1;
+    private final android.graphics.Rect fluidIconSrc = new android.graphics.Rect();
+    private final RectF fluidIconDst = new RectF();
+    private final Path fluidCamPath = new Path();
     private String resolvedSpawnPos = "camera";
     /** 跨通知持久化记录上一次随机动作，确保连续来消息绝不重复播同一个动作 */
     private static volatile String sLastActionId = "";
@@ -232,7 +239,10 @@ public final class HaloRenderView extends View {
         this.finishedNotified = false;
         if (animActive) {
             ensureCharacterLoaded(true);
-            if (activeChoreoAssets == null) {
+            if (activeFluidClip != null) {
+                activeFluidClip.reset();
+                this.animDurationMs = activeFluidClip.totalMs;
+            } else if (activeChoreoAssets == null) {
                 this.animDurationMs = 3600L;
             }
         } else {
@@ -276,7 +286,9 @@ public final class HaloRenderView extends View {
 
         if (wantAnim) {
             ensureCharacterLoaded(true);
-            if (activeChoreoAssets == null) {
+            if (activeFluidClip != null) {
+                this.animDurationMs = activeFluidClip.totalMs;
+            } else if (activeChoreoAssets == null) {
                 this.animDurationMs = 3600L;
             }
         } else {
@@ -323,7 +335,7 @@ public final class HaloRenderView extends View {
     }
 
     private void ensureCharacterLoaded(boolean allowReselectRandom) {
-        CharacterPackManager.CharacterPack pack = CharacterPackManager.findPack(getContext(), cfg, cfg.packId);
+        CharacterPackManager.CharacterPack pack = CharacterPackManager.findPackForCurrentEngine(getContext(), cfg, cfg.packId);
         if (pack == null) {
             releaseChoreo();
             stopLegacyDrawablesOnly();
@@ -351,7 +363,28 @@ public final class HaloRenderView extends View {
 
         CharacterPackManager.logDiag("ensureLoaded pack=" + pack.id
                 + " pos=" + resolvedSpawnPos + " act=" + activeAction.id
-                + " choreo=" + activeAction.choreography);
+                + " choreo=" + activeAction.choreography + " fluid=" + cfg.useFluidAnim);
+
+        if (cfg.useFluidAnim) {
+            String fKey = pack.id + "|" + activeAction.id + "|" + (miniPreviewMode ? "M" : "R");
+            if (activeFluidClip == null || !fKey.equals(loadedFluidKey)) {
+                releaseFluidClip();
+                FluidAnimClip clip = FluidAnimClip.loadNotify(getContext(), pack, activeAction.id);
+                if (clip != null) {
+                    activeFluidClip = clip;
+                    loadedFluidKey = fKey;
+                }
+            }
+            if (activeFluidClip != null) {
+                activeFluidClip.reset();
+                releaseChoreo();
+                stopLegacyDrawablesOnly();
+                this.animDurationMs = activeFluidClip.totalMs;
+                return;
+            }
+        } else {
+            releaseFluidClip();
+        }
 
         if (pack.isChoreoPack) {
             stopLegacyDrawablesOnly();
@@ -384,7 +417,9 @@ public final class HaloRenderView extends View {
 
     @Override
     protected boolean verifyDrawable(Drawable who) {
-        return super.verifyDrawable(who) || who == entryDrawable || who == mainDrawable;
+        return super.verifyDrawable(who)
+                || who == entryDrawable
+                || who == mainDrawable;
     }
 
     private void stopLegacyDrawablesOnly() {
@@ -406,9 +441,18 @@ public final class HaloRenderView extends View {
         loadedChoreoKey = "";
     }
 
+    private void releaseFluidClip() {
+        if (activeFluidClip != null) {
+            activeFluidClip.release();
+            activeFluidClip = null;
+        }
+        loadedFluidKey = "";
+    }
+
     private void stopDrawables() {
         stopLegacyDrawablesOnly();
         releaseChoreo();
+        releaseFluidClip();
         loadedClipKey = "";
     }
 
@@ -470,6 +514,10 @@ public final class HaloRenderView extends View {
                     // 随机模式下，设置页预览每轮播完自动抽取下一套随机位置与动作！
                     if ("random".equals(cfg.spawnPosition) || "random".equals(cfg.actionId)) {
                         ensureCharacterLoaded(true);
+                    }
+                    if (activeFluidClip != null) {
+                        activeFluidClip.reset();
+                        animDurationMs = activeFluidClip.totalMs;
                     }
                 } else {
                     animDone = true;
@@ -784,7 +832,12 @@ public final class HaloRenderView extends View {
 
     private void drawCharacterAnimation(
             Canvas canvas, CameraGeometry geo, int w, int h, float scale, float t) {
-        // 优先走 FlipHalo v3.0 60/120Hz 超清原画物理互动编舞引擎
+        // 新版 24fps 单时钟逐帧硬锁透明动画（开启 cfg.useFluidAnim 且命中资源时优先运行）
+        if (activeFluidClip != null && activeFluidClip.decoder != null) {
+            drawFluidClip(canvas, geo, w, h, scale, t);
+            return;
+        }
+        // 旧版 FlipHalo v3.0 物理互动编舞引擎（保留可随时切换）
         if (activeChoreoAssets != null && activeChoreoAssets.isValid()) {
             String choreo = activeAction != null ? activeAction.choreography : "HD_CAMERA_LIFT";
             choreoRenderer.draw(
@@ -1006,5 +1059,203 @@ public final class HaloRenderView extends View {
         int ng = Math.min(255, Math.round(g + (255 - g) * ratio));
         int nb = Math.min(255, Math.round(b + (255 - b) * ratio));
         return 0xFF000000 | (nr << 16) | (ng << 8) | nb;
+    }
+
+    /** 渲染新版 24fps 单时钟逐帧硬锁动图 + 顶层刚体 OBB 真实 App 图标（0 果冻抖动、0 猫耳遮挡、四方向全自动镜头避让） */
+    private void drawFluidClip(Canvas canvas, CameraGeometry geo, int w, int h, float scale, float t) {
+        FluidAnimClip clip = activeFluidClip;
+        if (clip == null || clip.decoder == null) return;
+
+        String pos = resolvedSpawnPos != null ? resolvedSpawnPos : "camera";
+        boolean isCameraPos = "camera".equals(pos);
+        boolean isRightEdge = "right_edge".equals(pos);
+        boolean isLeftEdge = "left_edge".equals(pos);
+        boolean isBottomEdge = "bottom_edge".equals(pos) || "bottom_center".equals(pos);
+        boolean isTopEdge = "top_edge".equals(pos) || "top_center".equals(pos);
+
+        // 依据四方向物理双摄几何（含横屏 horizontalPair）计算安全开阔区，绝不从屏幕中间浮空或被双摄遮挡！
+        float bezelR = geo.ringRadius;
+        float camOuterRight = Math.max(geo.cx1, geo.cx2) + bezelR;
+        float camOuterLeft = Math.min(geo.cx1, geo.cx2) - bezelR;
+        float camOuterTop = Math.min(geo.cy1, geo.cy2) - bezelR;
+        float camOuterBottom = Math.max(geo.cy1, geo.cy2) + bezelR;
+        float camMidY = (geo.cy1 + geo.cy2) * 0.5f;
+
+        boolean mirror = false;
+        float targetExtent = 510f * scale;
+        float drawScale = targetExtent / Math.max(1f, clip.charExtent);
+
+        if (isCameraPos) {
+            mirror = geo.cameraOnRight;
+            float openW = mirror ? camOuterLeft : (w - camOuterRight);
+            float maxScaleW = (Math.max(260f * scale, openW) + 28f * scale) / Math.max(1f, clip.width);
+            float maxScaleH = (h - 24f * scale) / Math.max(1f, clip.height);
+            drawScale = Math.min(drawScale, Math.min(maxScaleW, maxScaleH));
+        } else if (isBottomEdge) {
+            float openW = geo.cameraOnBottom ? (geo.cameraOnRight ? camOuterLeft : (w - camOuterRight)) : w;
+            float maxScaleW = Math.max(240f * scale, openW - 16f * scale) / Math.max(1f, clip.width);
+            float maxScaleH = (h - 20f * scale) / Math.max(1f, clip.height);
+            drawScale = Math.min(drawScale, Math.min(maxScaleW, maxScaleH));
+        } else if (isTopEdge) {
+            float openW = !geo.cameraOnBottom ? (geo.cameraOnRight ? camOuterLeft : (w - camOuterRight)) : w;
+            float maxScaleW = Math.max(240f * scale, openW - 16f * scale) / Math.max(1f, clip.width);
+            float maxScaleH = (h - 20f * scale) / Math.max(1f, clip.height);
+            drawScale = Math.min(drawScale, Math.min(maxScaleW, maxScaleH));
+        } else {
+            float maxScaleW = (w - 12f * scale) / Math.max(1f, clip.width);
+            float maxScaleH = (h - 12f * scale) / Math.max(1f, clip.height);
+            drawScale = Math.min(drawScale, Math.min(maxScaleW, maxScaleH));
+        }
+
+        float dw = clip.width * drawScale;
+        float dh = clip.height * drawScale;
+
+        float originX;
+        float originY;
+        if (isCameraPos) {
+            // 镜头旁：始终严格贴紧双摄最靠屏幕内侧的外边缘探出，绝不从两枚镜头中间出现！
+            originX = mirror ? (camOuterLeft + 16f * scale - dw) : (camOuterRight - 16f * scale);
+            float anchorY = geo.horizontalPair
+                    ? (geo.cameraOnBottom ? (h - dh * 0.55f) : (geo.cy1 + dh * 0.12f))
+                    : camMidY;
+            originY = Math.max(16f * scale, Math.min(h - dh - 16f * scale, anchorY - dh * 0.48f));
+        } else if (isRightEdge) {
+            // 右侧边框：贴右边界；若旋转后双摄占据右侧大部分垂直空间，自动镜像到宽敞的左侧无镜边框防遮挡！
+            if (geo.cameraOnRight) {
+                float openH = geo.cameraOnBottom ? (camOuterTop - 16f * scale) : (h - camOuterBottom - 16f * scale);
+                if (openH < dh * 0.72f) {
+                    mirror = true;
+                    originX = 0f;
+                    originY = Math.max(16f * scale, Math.min(h - dh - 16f * scale, (h - dh) * 0.5f));
+                } else {
+                    originX = w - dw;
+                    originY = geo.cameraOnBottom
+                            ? Math.max(16f * scale, camOuterTop - dh - 8f * scale)
+                            : Math.min(h - dh - 16f * scale, camOuterBottom + 8f * scale);
+                }
+            } else {
+                originX = w - dw;
+                originY = Math.max(16f * scale, Math.min(h - dh - 16f * scale, (h - dh) * 0.5f));
+            }
+        } else if (isLeftEdge) {
+            // 左下边框：严格贴底 + 贴左（若原片为贴右如小猫飞扑则自动水平镜像为从左下冲出）；
+            // 若旋转后双摄正好压在左下角，自动镜像至无遮挡的右下角贴边冲出！
+            boolean rawFromRight = clip.flushRight && !clip.flushLeft;
+            boolean bottomLeftBlocked = (!geo.cameraOnRight && geo.cameraOnBottom);
+            originY = h - dh;
+            if (bottomLeftBlocked) {
+                mirror = !rawFromRight;
+                originX = w - dw;
+            } else {
+                mirror = rawFromRight;
+                originX = 0f;
+            }
+        } else if (isBottomEdge) {
+            // 底部边框：严格贴真实底边（y = h - dh），避开底部双摄开阔居中！
+            originY = h - dh;
+            float safeCenterX = geo.cameraOnBottom
+                    ? (geo.cameraOnRight ? camOuterLeft * 0.5f : camOuterRight + (w - camOuterRight) * 0.5f)
+                    : w * 0.5f;
+            originX = Math.max(8f * scale, Math.min(w - dw - 8f * scale, safeCenterX - dw * 0.5f));
+        } else if (isTopEdge) {
+            // 顶部边框顺滑减速落地曲线（easeOutQuad）：
+            // - t ∈ [0.00, 0.18] 贴真实顶边钻出（0 悬空黑线）；
+            // - t ∈ [0.18, 0.52] 顺着原片自身的下落惯性柔和减速滑入视觉偏中区（绝不在半空中二次加速！）；
+            // - t ∈ [0.90, 1.00] 退场顺滑回顶。
+            float dropDist = Math.max(0f, Math.min(h * 0.17f, (h - dh) * 0.34f));
+            float dropFactor;
+            if (t < 0.18f) {
+                dropFactor = 0f;
+            } else if (t < 0.52f) {
+                float p = (t - 0.18f) / 0.34f;
+                float u = 1f - p;
+                dropFactor = 1f - u * u; // 柔和减速着陆，杜绝半空突然加速
+            } else if (t <= 0.90f) {
+                dropFactor = 1f;
+            } else {
+                dropFactor = 1f - easeInCubic(Math.max(0f, (t - 0.90f) / 0.10f));
+            }
+            originY = dropDist * dropFactor;
+            float safeCenterX = !geo.cameraOnBottom
+                    ? (geo.cameraOnRight ? camOuterLeft * 0.5f : camOuterRight + (w - camOuterRight) * 0.5f)
+                    : w * 0.5f;
+            originX = Math.max(8f * scale, Math.min(w - dw - 8f * scale, safeCenterX - dw * 0.5f));
+        } else {
+            originX = (w - dw) * 0.5f;
+            originY = Math.max(18f * scale, Math.min(h - dh - 18f * scale, camMidY - dh * 0.48f));
+        }
+
+        // 构造双摄胶囊裁剪区，防止贴边动画穿帮到镜头内
+        fluidCamPath.reset();
+        float cr = geo.ringRadius - 2f * scale;
+        float cMinX = Math.min(geo.cx1, geo.cx2) - cr;
+        float cMaxX = Math.max(geo.cx1, geo.cx2) + cr;
+        float cMinY = Math.min(geo.cy1, geo.cy2) - cr;
+        float cMaxY = Math.max(geo.cy1, geo.cy2) + cr;
+        tmpRect.set(cMinX, cMinY, cMaxX, cMaxY);
+        fluidCamPath.addRoundRect(tmpRect, cr, cr, Path.Direction.CW);
+
+        // 单时钟计算唯一整数帧号 k：角色位图与图标 OBB 坐标严格锁死到同一帧 k，彻底消灭 1 帧果冻抖动！
+        long elapsedMs = (long) (Math.max(0f, Math.min(1f, t)) * clip.totalMs);
+        int frameIdx = clip.findFrameIndexAt(elapsedMs);
+        // 关键修复：用 RGB 亮度乘法滤镜（LightingColorFilter）控亮，保持 alpha=255 100% 实心不透明！
+        // 避免 setAlpha(<255) 让顶层图标变半透明、透出背后的角色手掌！
+        int brightByte = Math.max(20, Math.min(255, Math.round(cfg.brightnessAlpha() * 255f)));
+        if (brightByte != lastFluidBrightByte) {
+            lastFluidBrightByte = brightByte;
+            fluidIconPaint.setAlpha(255);
+            fluidIconPaint.setColorFilter(brightByte >= 254
+                    ? null
+                    : new android.graphics.LightingColorFilter(
+                            Color.rgb(brightByte, brightByte, brightByte), 0));
+        }
+
+        canvas.save();
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            canvas.clipOutPath(fluidCamPath);
+        }
+
+        // 1. 底层绘制第 k 帧 24fps 透明萌宠位图
+        Bitmap charBmp = clip.getFrameBitmap(frameIdx);
+        if (charBmp != null && !charBmp.isRecycled()) {
+            canvas.save();
+            if (mirror) {
+                canvas.translate(originX + dw, originY);
+                canvas.scale(-1f, 1f);
+            } else {
+                canvas.translate(originX, originY);
+            }
+            fluidIconSrc.set(0, 0, charBmp.getWidth(), charBmp.getHeight());
+            fluidIconDst.set(0f, 0f, dw, dh);
+            canvas.drawBitmap(charBmp, fluidIconSrc, fluidIconDst, fluidIconPaint);
+            canvas.restore();
+        }
+
+        // 2. 顶层绘制第 k 帧真实 App 图标（刚体 OBB 旋转+透视+1.09x 满覆盖，0 猫耳遮挡、0 抠图露缝，图标本身绝不镜像！）
+        if (cfg.showAppIcon && activeAppIcon != null && !activeAppIcon.isRecycled()) {
+            FluidAnimClip.IconFrame icf = clip.findIconAtFrame(frameIdx);
+            if (icf != null && icf.w > 4f && icf.h > 4f) {
+                float localX = mirror ? (clip.width - icf.x) : icf.x;
+                float sx = originX + localX * drawScale;
+                float sy = originY + icf.y * drawScale;
+                float sw = icf.w * drawScale * 1.09f;
+                float sh = icf.h * drawScale * 1.09f;
+                float rotDeg = mirror ? -icf.angleDeg : icf.angleDeg;
+
+                canvas.save();
+                // 裁剪在角色画幅边界内，确保从镜头/屏幕边缘滑出时自然裁切不穿帮
+                canvas.clipRect(originX, originY, originX + dw, originY + dh);
+                canvas.translate(sx, sy);
+                if (Math.abs(rotDeg) > 0.1f) {
+                    canvas.rotate(rotDeg);
+                }
+                fluidIconSrc.set(0, 0, activeAppIcon.getWidth(), activeAppIcon.getHeight());
+                fluidIconDst.set(-sw * 0.5f, -sh * 0.5f, sw * 0.5f, sh * 0.5f);
+                canvas.drawBitmap(activeAppIcon, fluidIconSrc, fluidIconDst, fluidIconPaint);
+                canvas.restore();
+            }
+        }
+
+        canvas.restore();
     }
 }

@@ -8,6 +8,7 @@ import android.os.SystemClock;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
+import com.fliphalo.app.core.CallTakeoverDetector;
 import com.fliphalo.app.engine.CharacterPackManager;
 
 import java.lang.reflect.Method;
@@ -244,6 +245,38 @@ public final class FlipHaloHook implements IXposedHookLoadPackage, IXposedHookZy
                         }
                     });
             XposedBridge.log(TAG + ": hooked " + className + ".onNotificationPosted");
+
+            // 同步挂接 onNotificationRemoved，确保对方挂断/超时未接/其他设备接听时 0 延迟撤掉来电接管层
+            int removedHooked = 0;
+            for (Method m : cls.getDeclaredMethods()) {
+                if (!"onNotificationRemoved".equals(m.getName()) || Modifier.isAbstract(m.getModifiers())) continue;
+                Class<?>[] pTypes = m.getParameterTypes();
+                if (pTypes.length >= 1 && StatusBarNotification.class.isAssignableFrom(pTypes[0])) {
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                StatusBarNotification sbn = (StatusBarNotification) param.args[0];
+                                if (sbn == null) return;
+                                String key = sbn.getKey();
+                                if (key == null) return;
+                                Context ctx = extractContext(param.thisObject);
+                                if (ctx == null) return;
+                                SystemUiOverlayController ctrl = SystemUiOverlayController.ensureInit(ctx);
+                                if (ctrl != null) {
+                                    ctrl.onCallEnded(key, "notification_removed");
+                                }
+                            } catch (Throwable t) {
+                                XposedBridge.log(TAG + ": onNotificationRemoved err: " + t);
+                            }
+                        }
+                    });
+                    removedHooked++;
+                }
+            }
+            if (removedHooked > 0) {
+                XposedBridge.log(TAG + ": hooked " + className + ".onNotificationRemoved (" + removedHooked + ")");
+            }
             return true;
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": hook " + className + " failed: " + t);
@@ -267,6 +300,23 @@ public final class FlipHaloHook implements IXposedHookLoadPackage, IXposedHookZy
 
         Notification n = sbn.getNotification();
         if (n == null) return;
+
+        // 来电接管分流：必须在过滤 FLAG_ONGOING_EVENT / isOngoing() 之前执行！
+        CallTakeoverDetector.DetectionResult callRes = CallTakeoverDetector.inspect(sbn);
+        if (callRes.kind == CallTakeoverDetector.KIND_INCOMING_RINGING && callRes.info != null) {
+            if (callRes.diagSummary != null) {
+                XposedBridge.log(TAG + ": [CALL] " + callRes.diagSummary);
+            }
+            ctrl.onIncomingCall(callRes.info);
+            return;
+        } else if (callRes.kind == CallTakeoverDetector.KIND_CALL_ENDED_OR_ACTIVE) {
+            if (callRes.diagSummary != null) {
+                XposedBridge.log(TAG + ": [CALL] " + callRes.diagSummary);
+            }
+            ctrl.onCallEnded(sbn.getKey(), "state_changed");
+            return;
+        }
+
         int flags = n.flags;
         if ((flags & Notification.FLAG_ONGOING_EVENT) != 0) return;
         if ((flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;

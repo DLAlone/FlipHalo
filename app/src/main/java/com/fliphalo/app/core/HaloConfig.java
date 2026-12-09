@@ -82,6 +82,16 @@ public final class HaloConfig {
     public String spawnPosition = "random";
     public String actionId = "random";
     public boolean showAppIcon = true;
+    /** true = 启用新版 24fps 流畅动画（有资源时优先播新版，无资源自动回退旧版）；false = 纯旧版编排 */
+    public boolean useFluidAnim = true;
+    /** true = 开启系统电话外屏来电秀接管（仅新版） */
+    public boolean callTakeoverEnabled = true;
+    /** 来电接管专属角色（9 大主力角色 ID：gemini/claude/deepseek/gpt/doubao/grok/kimi/qwen/glm） */
+    public String callRoleId = "gemini";
+    /** 来电接管专属动作：random / call_peek / call_handset / call_dance */
+    public String callActionId = "random";
+    /** 来电接管专属光效配色（默认翠绿，保护壳与亮度共用全局硬件设置） */
+    public int callColor = 0xFF22C55E;
 
     public boolean pocketGuard = true;
     public boolean dndSilence = true;
@@ -166,6 +176,11 @@ public final class HaloConfig {
             o.put("spawnPosition", spawnPosition != null ? spawnPosition : "random");
             o.put("actionId", actionId != null ? actionId : "random");
             o.put("showAppIcon", showAppIcon);
+            o.put("useFluidAnim", useFluidAnim);
+            o.put("callTakeoverEnabled", callTakeoverEnabled);
+            o.put("callRoleId", callRoleId != null ? callRoleId : "gemini");
+            o.put("callActionId", callActionId != null ? callActionId : "random");
+            o.put("callColor", callColor);
             o.put("pocketGuard", pocketGuard);
             o.put("dndSilence", dndSilence);
             o.put("nightModeEnabled", nightModeEnabled);
@@ -205,6 +220,11 @@ public final class HaloConfig {
             c.spawnPosition = migratePosition(o.optString("spawnPosition", "random"));
             c.actionId = migrateActionId(o.optString("actionId", "random"));
             c.showAppIcon = o.optBoolean("showAppIcon", true);
+            c.useFluidAnim = o.optBoolean("useFluidAnim", true);
+            c.callTakeoverEnabled = o.optBoolean("callTakeoverEnabled", true);
+            c.callRoleId = o.optString("callRoleId", "gemini");
+            c.callActionId = o.optString("callActionId", "random");
+            c.callColor = o.optInt("callColor", 0xFF22C55E);
             c.pocketGuard = o.optBoolean("pocketGuard", true);
             c.dndSilence = o.optBoolean("dndSilence", true);
             c.nightModeEnabled = o.optBoolean("nightModeEnabled", true);
