@@ -40,7 +40,7 @@
 
 | Gemini · 扒镜探头（贴双摄边缘） | Claude · 举听筒（按钮居中上方） | DeepSeek · 欢呼招手（按钮居中上方） |
 | :---: | :---: | :---: |
-| ![Gemini 来电扒镜探头](docs/media/call_v11_peek.webp?v=2) | ![Claude 来电举听筒](docs/media/call_v11_handset.webp?v=2) | ![DeepSeek 来电欢呼招手](docs/media/call_v11_dance.webp?v=2) |
+| ![Gemini 来电扒镜探头](docs/media/call_v11_peek.webp?v=3) | ![Claude 来电举听筒](docs/media/call_v11_handset.webp?v=3) | ![DeepSeek 来电欢呼招手](docs/media/call_v11_dance.webp?v=3) |
 
 ### 4. 新版 48fps 萌宠消息通知实景展示（默认推荐引擎 · 9 角色各 1 支代表作）
 
