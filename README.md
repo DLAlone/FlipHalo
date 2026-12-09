@@ -58,8 +58,9 @@
 | :---: | :---: | :---: |
 | ![Kimi 新版小提琴献曲](docs/media/v11_kimi_side.webp) | ![Qwen 新版迷你蹦跳](docs/media/v11_qwen_hop.webp) | ![GLM 新版底边寻宝](docs/media/v11_glm_bottom.webp) |
 
-<details>
-<summary><b>点击展开查看：旧版经典 2D 物理编排实景展示（App 内支持一键切换保留）</b></summary>
+### 5. 旧版经典 2D 物理编排实景展示（支持 App 内一键切换保留）
+
+> 完整保留 v1.0.3 经典的 9 位角色 2D 物理编舞引擎，喜欢原汁原味 2D 纸片交互风格的用户可在设置页一键切换回旧版：
 
 | Gemini · 小猫残影飞扑 | DeepSeek · 右框鲸鱼游曳 | Claude · 右框抱 Clawd 亮相 |
 | :---: | :---: | :---: |
@@ -72,8 +73,6 @@
 | Kimi · 右框小提琴献曲 | Doubao · 抱图标狂奔急刹 | GLM · 右框狐狸举牌 |
 | :---: | :---: | :---: |
 | ![Kimi 右框小提琴献曲](docs/media/act_kimi_violin.webp) | ![Doubao 抱图标狂奔急刹](docs/media/act_doubao_sprint.webp) | ![GLM 右框狐狸举牌](docs/media/act_glm_pricetag.webp) |
-
-</details>
 
 ---
 
