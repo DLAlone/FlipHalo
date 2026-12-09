@@ -20,19 +20,19 @@
 
 ### 2. 9 位内置萌宠角色（展示原版立绘 · 共内置 17 套高清皮肤）
 
-> 下方仅展示各角色原版立绘；在 App 设置页采用**「先选角色 → 多皮肤角色自动展开全身立绘切换」**的二级选择体验，其中 **Gemini（2 套）**、**Claude（2 套）**、**DeepSeek（5 套）**、**GPT（3 套）** 均内置多套专属皮肤可自由切换。
+> 下方仅展示各角色原版立绘；在 App 设置页采用 **先选角色 → 多皮肤角色自动展开全身立绘切换** 的二级选择体验，其中 **Gemini（2 套）**、**Claude（2 套）**、**DeepSeek（5 套）**、**GPT（3 套）** 均内置多套专属皮肤可自由切换。
 
 | Gemini（2套皮肤） | Claude（2套皮肤） | DeepSeek（5套皮肤） |
 | :---: | :---: | :---: |
-| <img src="docs/media/char_star.webp" width="190" alt="Gemini 原版" /> | <img src="docs/media/char_claude.webp" width="190" alt="Claude 原版" /> | <img src="docs/media/char_deepseek.webp" width="190" alt="DeepSeek 原版" /> |
+| ![Gemini 原版](docs/media/char_star.webp) | ![Claude 原版](docs/media/char_claude.webp) | ![DeepSeek 原版](docs/media/char_deepseek.webp) |
 
 | GPT（3套皮肤） | Grok | Qwen |
 | :---: | :---: | :---: |
-| <img src="docs/media/char_gpt.webp" width="190" alt="GPT 原版" /> | <img src="docs/media/char_grok.webp" width="190" alt="Grok 原版" /> | <img src="docs/media/char_qwen.webp" width="190" alt="Qwen 原版" /> |
+| ![GPT 原版](docs/media/char_gpt.webp) | ![Grok 原版](docs/media/char_grok.webp) | ![Qwen 原版](docs/media/char_qwen.webp) |
 
 | Kimi | Doubao | GLM |
 | :---: | :---: | :---: |
-| <img src="docs/media/char_kimi.webp" width="190" alt="Kimi 原版" /> | <img src="docs/media/char_doubao.webp" width="190" alt="Doubao 原版" /> | <img src="docs/media/char_glm.webp" width="190" alt="GLM 原版" /> |
+| ![Kimi 原版](docs/media/char_kimi.webp) | ![Doubao 原版](docs/media/char_doubao.webp) | ![GLM 原版](docs/media/char_glm.webp) |
 
 ### 3. 萌宠实景动作展示（9 位角色各展示 1 套代表动作，支持全随机 / 自由指定）
 
