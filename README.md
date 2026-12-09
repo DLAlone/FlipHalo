@@ -34,9 +34,32 @@
 | :---: | :---: | :---: |
 | ![Kimi 原版](docs/media/char_kimi.webp) | ![Doubao 原版](docs/media/char_doubao.webp) | ![GLM 原版](docs/media/char_glm.webp) |
 
-### 3. 萌宠实景动作展示（9 位角色各展示 1 套代表动作，支持全随机 / 自由指定）
+### 3. 全新「来电接管」实景展示（48fps 亮相 + RIFE 纯正向无缝循环）
 
-> 下方 9 位萌宠各展示 1 套互不重复的真机外屏实景动作（均含双摄流光圆环），方便直观预览运转效果；应用内各角色按自身原画适配专属动作，支持全随机轮播或自由指定出场位置与动作。
+> 合盖收到系统/运营商来电时自动切入纯黑 OLED 沉浸接听舞台；9 大角色均内置 **扒镜探头 / 举听筒 / 欢呼招手** 三套 48fps 来电秀，下方展示 3 套动作代表实景：
+
+| Gemini · 扒镜探头（贴双摄边缘） | Claude · 举听筒（按钮居中上方） | DeepSeek · 欢呼招手（按钮居中上方） |
+| :---: | :---: | :---: |
+| ![Gemini 来电扒镜探头](docs/media/call_v11_peek.webp) | ![Claude 来电举听筒](docs/media/call_v11_handset.webp) | ![DeepSeek 来电欢呼招手](docs/media/call_v11_dance.webp) |
+
+### 4. 新版 48fps 萌宠消息通知实景展示（默认推荐引擎 · 9 角色各 1 支代表作）
+
+> 下方展示 **v1.1.0 全新 48fps 硬件 VPU 引擎** 的 9 位角色代表动作（含双摄流光圆环 + 真实系统 App 图标刚体顶层合成）；应用内共内置 70 支消息通知 48fps 动画，支持全随机轮播或按 2×3 物理边框自由指定。
+
+| Gemini · 镜头旁扶镜高举 | Claude · 底部放大镜寻宝 | DeepSeek · 右侧鲸鱼游曳 |
+| :---: | :---: | :---: |
+| ![Gemini 新版扶镜高举](docs/media/v11_gemini_lift.webp) | ![Claude 新版底边寻宝](docs/media/v11_claude_bottom.webp) | ![DeepSeek 新版鲸鱼游曳](docs/media/v11_deepseek_swim.webp) |
+
+| GPT · 右侧振翅举牌 | Doubao · 左下抱图标冲刺 | Grok · 镜头旁亮屏核查 |
+| :---: | :---: | :---: |
+| ![GPT 新版振翅举牌](docs/media/v11_gpt_side.webp) | ![Doubao 新版抱图标冲刺](docs/media/v11_doubao_sprint.webp) | ![Grok 新版亮屏核查](docs/media/v11_grok_lift.webp) |
+
+| Kimi · 右侧小提琴献曲 | Qwen · 左下迷你蹦跳接图标 | GLM · 底部探头寻宝 |
+| :---: | :---: | :---: |
+| ![Kimi 新版小提琴献曲](docs/media/v11_kimi_side.webp) | ![Qwen 新版迷你蹦跳](docs/media/v11_qwen_hop.webp) | ![GLM 新版底边寻宝](docs/media/v11_glm_bottom.webp) |
+
+<details>
+<summary><b>点击展开查看：旧版经典 2D 物理编排实景展示（App 内支持一键切换保留）</b></summary>
 
 | Gemini · 小猫残影飞扑 | DeepSeek · 右框鲸鱼游曳 | Claude · 右框抱 Clawd 亮相 |
 | :---: | :---: | :---: |
@@ -49,6 +72,8 @@
 | Kimi · 右框小提琴献曲 | Doubao · 抱图标狂奔急刹 | GLM · 右框狐狸举牌 |
 | :---: | :---: | :---: |
 | ![Kimi 右框小提琴献曲](docs/media/act_kimi_violin.webp) | ![Doubao 抱图标狂奔急刹](docs/media/act_doubao_sprint.webp) | ![GLM 右框狐狸举牌](docs/media/act_glm_pricetag.webp) |
+
+</details>
 
 ---
 
