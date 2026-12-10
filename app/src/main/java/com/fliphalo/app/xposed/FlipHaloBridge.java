@@ -5,7 +5,7 @@ package com.fliphalo.app.xposed;
  */
 public final class FlipHaloBridge {
 
-    public static final String MODULE_PKG = "com.fliphalo.app";
+    public static final String MODULE_PKG = "io.github.dlalone.fliphalo";
     public static final String SYSTEMUI_PKG = "com.android.systemui";
 
     /** 与 AndroidManifest.xml versionCode 保持同步，用于精确核对系统界面已加载的代码版本 */

@@ -45,6 +45,7 @@ public final class FlipHaloHook implements IXposedHookLoadPackage, IXposedHookZy
             "com.xiaomi.xmsf",
             "com.miui.fliphome",
             "com.miui.aod",
+            "io.github.dlalone.fliphalo",
             "com.fliphalo.app"
     ));
 
