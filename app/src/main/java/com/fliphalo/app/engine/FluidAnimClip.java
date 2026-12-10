@@ -217,11 +217,17 @@ public final class FluidAnimClip {
             return introMp4 != null || loopMp4 != null;
         }
 
+        private boolean introReleased = false;
+
         public Bitmap getFrameAt(long elapsedMs) {
             if (!isMp4()) return null;
-            if (introMp4 != null && elapsedMs < introMs) {
+            if (introMp4 != null && !introReleased && elapsedMs < introMs) {
                 int idx = introMp4.findFrameIndexAt(elapsedMs);
                 return introMp4.getFrameBitmap(idx);
+            }
+            if (introMp4 != null && !introReleased) {
+                introReleased = true;
+                try { introMp4.release(); } catch (Throwable ignored) {}
             }
             if (loopMp4 != null) {
                 long loopElapsed = Math.max(0L, elapsedMs - (introMp4 != null ? introMs : 0L));

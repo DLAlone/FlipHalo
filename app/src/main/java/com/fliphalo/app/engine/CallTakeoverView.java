@@ -220,6 +220,12 @@ public final class CallTakeoverView extends View {
         actionListener = null;
     }
 
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        stopAndRelease();
+    }
+
     private int resolveViewerCanvasRotation() {
         if (uprightDegrees < 0) return 0;
         int displayDeg = 0;

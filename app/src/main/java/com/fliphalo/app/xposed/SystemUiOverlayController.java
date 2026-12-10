@@ -654,6 +654,8 @@ public final class SystemUiOverlayController {
         }
 
         if (goToSleepFirst) {
+            // 播完瞬间立刻销毁底层硬件 MediaCodec 与解码缓存，再执行息屏和延迟拆窗，避免息屏瞬间挂起残留 VPU 会话
+            try { view.stopAndRelease(); } catch (Throwable ignored) {}
             lastOurSleepMs = SystemClock.elapsedRealtime();
             goToSleepNative();
             pendingRemoveRunnable = () -> {

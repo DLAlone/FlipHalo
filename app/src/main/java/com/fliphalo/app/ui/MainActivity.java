@@ -174,13 +174,7 @@ public final class MainActivity extends Activity {
         checkRootAsync(false);
     }
 
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        if (sysUiReceiver != null) {
-            try { unregisterReceiver(sysUiReceiver); } catch (Throwable ignored) {}
-            sysUiReceiver = null;
-        }
+    private void releaseAllPreviewViews() {
         if (miniPreviewView != null) {
             miniPreviewView.stopAndRelease();
         }
@@ -193,6 +187,29 @@ public final class MainActivity extends Activity {
         if (callStickyPreviewView != null) {
             callStickyPreviewView.stopAndRelease();
         }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // 退入后台或锁屏瞬间立刻释放所有预览硬件 MediaCodec 解码器，彻底杜绝夜间后台 VPU 唤醒耗电
+        releaseAllPreviewViews();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        releaseAllPreviewViews();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (sysUiReceiver != null) {
+            try { unregisterReceiver(sysUiReceiver); } catch (Throwable ignored) {}
+            sysUiReceiver = null;
+        }
+        releaseAllPreviewViews();
         if (cachedRealPreviewIcon != null && !cachedRealPreviewIcon.isRecycled()) {
             cachedRealPreviewIcon.recycle();
             cachedRealPreviewIcon = null;

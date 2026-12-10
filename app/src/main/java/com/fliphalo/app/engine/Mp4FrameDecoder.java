@@ -32,6 +32,7 @@ public final class Mp4FrameDecoder {
     private MediaCodec codec;
     private final MediaCodec.BufferInfo bufInfo = new MediaCodec.BufferInfo();
     private boolean inputEos = false;
+    private boolean released = false;
     private int currentIndex = -1;
 
     private Bitmap canvasBitmap;
@@ -69,10 +70,6 @@ public final class Mp4FrameDecoder {
             int fCount = expectedFrames > 0 ? expectedFrames : Math.max(1, (int) Math.round(totalMs / 21.0));
             int fDur = Math.max(10, (int) Math.round(totalMs / (double) fCount));
             Mp4FrameDecoder dec = new Mp4FrameDecoder(mp4Bytes, w, h, fCount, totalMs, fDur, keyPureBlack);
-            if (!dec.initCodec()) {
-                dec.release();
-                return null;
-            }
             return dec;
         } catch (Throwable t) {
             CharacterPackManager.logDiag("Mp4FrameDecoder.create err: " + t);
@@ -124,7 +121,7 @@ public final class Mp4FrameDecoder {
     }
 
     public Bitmap getFrameBitmap(int targetIndex) {
-        if (codec == null || extractor == null || frameCount <= 0) return null;
+        if (released || frameCount <= 0) return null;
         int idx = Math.max(0, Math.min(frameCount - 1, targetIndex));
         if (canvasBitmap == null || canvasBitmap.isRecycled()) {
             canvasBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
@@ -133,12 +130,15 @@ public final class Mp4FrameDecoder {
         if (idx == currentIndex) {
             return canvasBitmap;
         }
-        if (idx < currentIndex) {
+        if (codec == null || extractor == null) {
+            if (!initCodec()) return canvasBitmap;
+        } else if (idx < currentIndex) {
             resetInternal();
         }
 
         // 逐帧推进解码直到精确命中整数帧号 idx（若中间跳帧则只解码不转 RGB，极速追平）
         int safety = 0;
+        boolean reachedEnd = false;
         while (currentIndex < idx && safety < 260) {
             safety++;
             if (!inputEos) {
@@ -181,10 +181,18 @@ public final class Mp4FrameDecoder {
                     }
                 }
                 codec.releaseOutputBuffer(outIdx, false);
-                if (isEos) break;
+                if (isEos || currentIndex >= frameCount - 1) {
+                    reachedEnd = true;
+                    break;
+                }
             } else if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER && inputEos) {
+                reachedEnd = true;
                 break;
             }
+        }
+        // 播到最后一帧即刻销毁底层硬件 VPU MediaCodec 与缓存，仅保留末帧 Bitmap 供淡出，杜绝后台唤醒耗电
+        if (reachedEnd) {
+            releaseHardwareCodecOnly();
         }
         return canvasBitmap;
     }
@@ -249,7 +257,7 @@ public final class Mp4FrameDecoder {
         resetInternal();
     }
 
-    public void release() {
+    private void releaseHardwareCodecOnly() {
         if (codec != null) {
             try { codec.stop(); } catch (Throwable ignored) {}
             try { codec.release(); } catch (Throwable ignored) {}
@@ -259,12 +267,27 @@ public final class Mp4FrameDecoder {
             try { extractor.release(); } catch (Throwable ignored) {}
             extractor = null;
         }
+        inputEos = false;
+    }
+
+    public void release() {
+        released = true;
+        releaseHardwareCodecOnly();
         if (canvasBitmap != null && !canvasBitmap.isRecycled()) {
             canvasBitmap.recycle();
         }
         canvasBitmap = null;
         argbBuf = null;
         currentIndex = -1;
+    }
+
+    @Override
+    protected void finalize() throws Throwable {
+        try {
+            releaseHardwareCodecOnly();
+        } finally {
+            super.finalize();
+        }
     }
 
     private static final class ByteArrayMediaDataSource extends MediaDataSource {
