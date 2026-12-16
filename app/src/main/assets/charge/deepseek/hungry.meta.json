@@ -1,0 +1,9 @@
+{
+  "role": "deepseek",
+  "action": "hungry",
+  "width": 720,
+  "height": 720,
+  "frames": 192,
+  "fps": 48,
+  "totalMs": 4000
+}

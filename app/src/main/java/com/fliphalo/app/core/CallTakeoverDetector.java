@@ -109,8 +109,10 @@ public final class CallTakeoverDetector {
         Icon personIcon = null;
         String personName = "";
 
+        int callStyleType = -1;
         if (Build.VERSION.SDK_INT >= 31) {
             try {
+                callStyleType = extras.getInt("android.callType", -1);
                 PendingIntent ans = extras.getParcelable(Notification.EXTRA_ANSWER_INTENT);
                 if (ans != null) acceptPi = ans;
                 PendingIntent dec = extras.getParcelable(Notification.EXTRA_DECLINE_INTENT);
@@ -159,23 +161,32 @@ public final class CallTakeoverDetector {
                 + " title=" + title
                 + " text=" + text;
 
-        // 排除去电（正在拨号）与已接通/已结束态
+        // 排除去电（主动拨号/呼叫中）与已接通/已结束态：
+        // 1. Android 12+ CallStyle: callType == 2 (CALL_TYPE_ONGOING) 为去电或通话中，仅 1 (INCOMING) 为来电响铃；
+        // 2. 真正的来电响铃必定带有接听动作 (acceptPi != null)，主动拨出电话只有挂断键没有接听键！
         boolean isEndedOrOngoingText = combined.contains("通话中")
                 || combined.contains("正在通话")
                 || combined.contains("正在拨号")
+                || combined.contains("正在呼叫")
+                || combined.contains("正在拨通")
                 || combined.contains("拨号中")
                 || combined.contains("呼叫中")
+                || combined.contains("去电")
+                || combined.contains("拨出")
                 || combined.contains("未接")
                 || combined.contains("已取消")
                 || combined.contains("已拒绝")
                 || combined.contains("通话结束")
                 || combined.contains("已挂断")
                 || combined.contains("dialing")
+                || combined.contains("calling")
+                || combined.contains("outgoing")
                 || combined.contains("ongoing call")
+                || combined.contains("active call")
                 || combined.contains("missed call");
 
-        if (usesChronometer || isEndedOrOngoingText) {
-            return new DetectionResult(KIND_CALL_ENDED_OR_ACTIVE, null, diag + " -> ENDED_OR_ACTIVE");
+        if (usesChronometer || callStyleType == 2 || acceptPi == null || isEndedOrOngoingText) {
+            return new DetectionResult(KIND_CALL_ENDED_OR_ACTIVE, null, diag + " -> ENDED_OR_OUTGOING");
         }
 
         boolean isVideo = combined.contains("视频") || combined.contains("video");

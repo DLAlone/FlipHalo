@@ -302,4 +302,70 @@ public final class FluidAnimClip {
         return new CallAnimBundle(actionId, intro, loop, null, null, Math.max(1, w > 1 ? w : dw),
                 Math.max(1, h > 1 ? h : dh), introMs, loopMs, charExtent, flushLeft);
     }
+
+    public static final class ChargeAnimClip {
+        public final String roleId;
+        public final String actionId;
+        public final Mp4FrameDecoder mp4Decoder;
+        public final int width;
+        public final int height;
+        public final long totalMs;
+
+        public ChargeAnimClip(String roleId, String actionId, Mp4FrameDecoder mp4Decoder,
+                              int width, int height, long totalMs) {
+            this.roleId = roleId;
+            this.actionId = actionId;
+            this.mp4Decoder = mp4Decoder;
+            this.width = Math.max(1, width);
+            this.height = Math.max(1, height);
+            this.totalMs = Math.max(1000L, totalMs);
+        }
+
+        public Bitmap getFrameAt(long elapsedMs) {
+            if (mp4Decoder == null) return null;
+            int idx = mp4Decoder.findFrameIndexAt(elapsedMs);
+            return mp4Decoder.getFrameBitmap(idx);
+        }
+
+        public void reset() {
+            if (mp4Decoder != null) mp4Decoder.reset();
+        }
+
+        public void release() {
+            if (mp4Decoder != null) mp4Decoder.release();
+        }
+    }
+
+    public static boolean hasChargeAsset(Context ctx, String roleId, String actionId) {
+        if (ctx == null || roleId == null || actionId == null) return false;
+        byte[] b = CharacterPackManager.readRawAssetBytes(ctx, "charge/" + roleId + "/" + actionId + ".mp4");
+        return b != null && b.length > 64;
+    }
+
+    public static ChargeAnimClip loadCharge(Context ctx, String roleId, String actionId) {
+        if (ctx == null || roleId == null || actionId == null) return null;
+        String base = "charge/" + roleId + "/" + actionId;
+        int w = 400;
+        int h = 400;
+        int frames = 191;
+        long totalMs = 3980L;
+
+        byte[] metaBytes = CharacterPackManager.readRawAssetBytes(ctx, base + ".meta.json");
+        if (metaBytes != null && metaBytes.length > 0) {
+            try {
+                JSONObject o = new JSONObject(new String(metaBytes, StandardCharsets.UTF_8));
+                w = Math.max(1, o.optInt("width", w));
+                h = Math.max(1, o.optInt("height", h));
+                frames = Math.max(1, o.optInt("frames", frames));
+                totalMs = Math.max(1000L, o.optLong("totalMs", totalMs));
+            } catch (Throwable ignored) {}
+        }
+
+        byte[] mp4Bytes = CharacterPackManager.readRawAssetBytes(ctx, base + ".mp4");
+        if (mp4Bytes == null || mp4Bytes.length < 64) return null;
+        Mp4FrameDecoder dec = Mp4FrameDecoder.create(mp4Bytes, frames, totalMs, true);
+        if (dec == null) return null;
+        return new ChargeAnimClip(roleId, actionId, dec, dec.width > 1 ? dec.width : w,
+                dec.height > 1 ? dec.height : h, totalMs);
+    }
 }

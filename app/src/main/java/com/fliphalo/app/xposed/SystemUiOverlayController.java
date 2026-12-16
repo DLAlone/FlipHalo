@@ -35,6 +35,7 @@ import com.fliphalo.app.core.CallTakeoverDetector;
 import com.fliphalo.app.core.FoldedSensorGuard;
 import com.fliphalo.app.core.HaloConfig;
 import com.fliphalo.app.engine.CallTakeoverView;
+import com.fliphalo.app.engine.ChargeAnimView;
 import com.fliphalo.app.engine.CharacterPackManager;
 import com.fliphalo.app.engine.FluidAnimClip;
 import com.fliphalo.app.engine.HaloRenderView;
@@ -77,6 +78,20 @@ public final class SystemUiOverlayController {
     private long activeCallStartedAtMs = 0L;
     private Runnable callWatchdogRunnable = null;
     private Runnable callUnfoldPoller = null;
+
+    // 活跃外屏充电动画覆盖窗状态（v1.2.0 息屏单次 4 秒干饭/吃饱）
+    private WindowManager activeChargeWm;
+    private ChargeAnimView activeChargeView;
+    private SensorEventListener chargeUprightTracker = null;
+    private boolean chargeWeWokeScreen = false;
+    private boolean isChargePreviewSession = false;
+    private long activeChargeStartedAtMs = 0L;
+    private Runnable chargeWatchdogRunnable = null;
+    private Runnable chargePendingRemoveRunnable = null;
+    private int lastBatteryPct = 68;
+    private boolean lastBatteryPlugged = false;
+    private boolean fullTriggeredThisPlug = false;
+
     private boolean isPreviewSession = false;
     private long overlayStartedAtMs = 0L;
     private Runnable pendingRemoveRunnable = null;
@@ -88,6 +103,7 @@ public final class SystemUiOverlayController {
     private boolean activeSessionPlayedAnim = false;
     private long lastTriggerMs = 0L;
     private long lastScreenOnMs = 0L;
+    private long lastScreenOffMs = 0L;
     private long lastOurSleepMs = 0L;
     private long userDismissedUntilMs = 0L;
 
@@ -122,6 +138,13 @@ public final class SystemUiOverlayController {
         initConfig();
         FoldedSensorGuard.startHingeMonitor(this.sysuiCtx);
         FoldedSensorGuard.startOrientationMonitor(this.sysuiCtx);
+        if (isScreenInteractive()) {
+            this.lastScreenOnMs = SystemClock.elapsedRealtime();
+            this.lastScreenOffMs = 0L;
+        } else {
+            this.lastScreenOffMs = SystemClock.elapsedRealtime();
+            this.lastScreenOnMs = 0L;
+        }
         registerReceivers();
         XposedBridge.log(TAG + ": initialized in " + this.sysuiCtx.getPackageName());
     }
@@ -193,6 +216,51 @@ public final class SystemUiOverlayController {
                         HaloConfig.saveSysUiCache(sysuiCtx, json);
                     }
                     mainHandler.post(SystemUiOverlayController.this::startCallPreviewDemo);
+                } else if (FlipHaloBridge.ACTION_PREVIEW_CHARGE.equals(action)) {
+                    String json = intent.getStringExtra(FlipHaloBridge.EXTRA_CONFIG_JSON);
+                    if (json != null && !json.isEmpty()) {
+                        config = HaloConfig.fromJson(json);
+                        HaloConfig.saveSysUiCache(sysuiCtx, json);
+                    }
+                    final String act = intent.getStringExtra(FlipHaloBridge.EXTRA_CHARGE_ACTION);
+                    mainHandler.post(() -> startChargePreviewDemo(act));
+                } else if (Intent.ACTION_BATTERY_CHANGED.equals(action)) {
+                    int level = intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+                    int scale = intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+                    int plugged = intent.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0);
+                    if (level >= 0 && scale > 0) {
+                        lastBatteryPct = Math.max(0, Math.min(100, Math.round(level * 100f / scale)));
+                    }
+                    boolean isPlug = plugged != 0;
+                    HaloConfig cfgNow = config != null ? config : new HaloConfig();
+                    int fullTh = Math.max(50, Math.min(100, cfgNow.chargeFullThreshold));
+                    if (isPlug && lastBatteryPct >= fullTh && !fullTriggeredThisPlug) {
+                        fullTriggeredThisPlug = true;
+                        lastBatteryPlugged = true;
+                        final boolean awakeNow = isUserAlreadyAwakeBeforePowerEvent();
+                        mainHandler.post(() -> onRealChargeEvent("full", lastBatteryPct, awakeNow));
+                    } else {
+                        lastBatteryPlugged = isPlug;
+                        if (!isPlug) fullTriggeredThisPlug = false;
+                    }
+                } else if (Intent.ACTION_POWER_CONNECTED.equals(action)) {
+                    lastBatteryPlugged = true;
+                    HaloConfig cfgNow = config != null ? config : new HaloConfig();
+                    int fullTh = Math.max(50, Math.min(100, cfgNow.chargeFullThreshold));
+                    fullTriggeredThisPlug = (lastBatteryPct >= fullTh);
+                    final String act = (lastBatteryPct >= fullTh) ? "full" : "eat";
+                    final boolean awakeBeforePlug = isUserAlreadyAwakeBeforePowerEvent();
+                    acquireTriggerWakeLock();
+                    mainHandler.post(() -> onRealChargeEvent(act, lastBatteryPct, awakeBeforePlug));
+                } else if (Intent.ACTION_POWER_DISCONNECTED.equals(action)) {
+                    lastBatteryPlugged = false;
+                    fullTriggeredThisPlug = false;
+                    HaloConfig cfgNow = config != null ? config : new HaloConfig();
+                    int fullTh = Math.max(50, Math.min(100, cfgNow.chargeFullThreshold));
+                    final String act = (lastBatteryPct >= fullTh) ? "full" : "hungry";
+                    final boolean awakeBeforePlug = isUserAlreadyAwakeBeforePowerEvent();
+                    acquireTriggerWakeLock();
+                    mainHandler.post(() -> onRealChargeEvent(act, lastBatteryPct, awakeBeforePlug));
                 } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
                     lastScreenOnMs = SystemClock.elapsedRealtime();
                 } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
@@ -200,8 +268,10 @@ public final class SystemUiOverlayController {
                     mainHandler.post(() -> {
                         flushPendingRemove();
                         dismissOverlay(false);
+                        dismissChargeOverlay(false);
                     });
                 } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                    lastScreenOffMs = SystemClock.elapsedRealtime();
                     // 息屏/放回桌面瞬间抓拍一次 220ms 重力方向，供平放桌面来消息时准确复现放下前的朝向
                     FoldedSensorGuard.sampleOrientationOnce(sysuiCtx);
                     // 关键防竞态：如果覆盖窗是在 1 秒内刚拉起的，忽略上一轮息屏延迟到达的 ACTION_SCREEN_OFF！
@@ -210,8 +280,13 @@ public final class SystemUiOverlayController {
                         XposedBridge.log(TAG + ": ignored stale ACTION_SCREEN_OFF (" + elapsedSinceStart + "ms)");
                         return;
                     }
+                    long elapsedChargeStart = SystemClock.elapsedRealtime() - activeChargeStartedAtMs;
+                    if (activeChargeView != null && elapsedChargeStart < 1000L) {
+                        return;
+                    }
                     mainHandler.post(() -> {
                         dismissOverlay(false);
+                        dismissChargeOverlay(false);
                         if (activeCallView != null && (SystemClock.elapsedRealtime() - activeCallStartedAtMs) >= 1500L) {
                             dismissCallOverlay("screen_off");
                         }
@@ -225,6 +300,10 @@ public final class SystemUiOverlayController {
         f.addAction(FlipHaloBridge.ACTION_RESTART_SYSUI);
         f.addAction(FlipHaloBridge.ACTION_PREVIEW);
         f.addAction(FlipHaloBridge.ACTION_PREVIEW_CALL);
+        f.addAction(FlipHaloBridge.ACTION_PREVIEW_CHARGE);
+        f.addAction(Intent.ACTION_BATTERY_CHANGED);
+        f.addAction(Intent.ACTION_POWER_CONNECTED);
+        f.addAction(Intent.ACTION_POWER_DISCONNECTED);
         f.addAction(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_USER_PRESENT);
@@ -789,12 +868,19 @@ public final class SystemUiOverlayController {
 
     private void showCallTakeoverOnMain(final CallTakeoverDetector.CallInfo info, final boolean isPreview) {
         HaloConfig cfg = this.config != null ? this.config : new HaloConfig();
-        if (!isPreview && !cfg.callTakeoverEnabled) {
+        if (!isPreview && (cfg.callMode == HaloConfig.MODE_OFF || !cfg.callTakeoverEnabled)) {
             return;
         }
         if (!isPreview && !FoldedSensorGuard.isFolded(sysuiCtx)) {
             XposedBridge.log(TAG + ": [CALL] skipped (phone unfolded) " + info.sourceLabel);
             return;
+        }
+        if (!isPreview) {
+            int cs = queryTelephonyCallState();
+            if (cs >= 0 && cs != TelephonyManager.CALL_STATE_RINGING) {
+                XposedBridge.log(TAG + ": [CALL] skipped (not ringing, state=" + cs + ") " + info.sourceLabel);
+                return;
+            }
         }
 
         // 若同一来电通知刷新，原地更新信息，避免闪烁
@@ -1083,6 +1169,189 @@ public final class SystemUiOverlayController {
             return out;
         } catch (Throwable ignored) {
             return null;
+        }
+    }
+
+    // ==================== v1.2.0 外屏息屏充电动画（单次 4 秒） ====================
+
+    private void startChargePreviewDemo(String actionOverride) {
+        HaloConfig cfg = this.config != null ? this.config : new HaloConfig();
+        String act = (actionOverride != null && !actionOverride.isEmpty()) ? actionOverride : cfg.chargeActionId;
+        int pct = "full".equals(act) ? cfg.chargeFullThreshold : Math.max(15, lastBatteryPct);
+        showChargeOverlayOnMain(cfg, act, pct, true, false);
+    }
+
+    /**
+     * 精准判断在插拔充电线/满电事件到来前，用户是否早已自主亮屏（看锁屏或解锁使用中）：
+     * - 仅当屏幕交互为 true，且最近一次真亮屏严格晚于最近一次息屏，且亮屏已持续 >= 900ms 时，才判定为用户本来就亮着屏；
+     * - 彻底消除插电瞬间系统抢先亮屏、但 ACTION_SCREEN_ON 广播尚未抵达导致误拦截插电动画的竞态 Bug！
+     */
+    private boolean isUserAlreadyAwakeBeforePowerEvent() {
+        if (!isScreenInteractive()) return false;
+        long now = SystemClock.elapsedRealtime();
+        return lastScreenOnMs > lastScreenOffMs && (now - lastScreenOnMs) >= 900L;
+    }
+
+    private void onRealChargeEvent(final String chargeAction, final int pct, final boolean awakeBeforeEvent) {
+        HaloConfig cfg = this.config != null ? this.config : new HaloConfig();
+        if (cfg.chargeMode == HaloConfig.MODE_OFF || !cfg.chargeAnimEnabled || activeCallView != null) {
+            releaseTriggerWakeLock();
+            return;
+        }
+        if (!FoldedSensorGuard.isFolded(sysuiCtx)) {
+            releaseTriggerWakeLock();
+            return;
+        }
+        // 仅在合盖息屏状态下生效（原本已在锁屏/亮屏状态时不抢占系统原生充电动画）
+        if (awakeBeforeEvent) {
+            releaseTriggerWakeLock();
+            return;
+        }
+        final boolean shouldSleep = true;
+        if (cfg.pocketGuard) {
+            FoldedSensorGuard.checkPocketOccludedOnce(sysuiCtx, occluded -> {
+                if (occluded) {
+                    releaseTriggerWakeLock();
+                    return;
+                }
+                showChargeOverlayOnMain(cfg, chargeAction, pct, false, shouldSleep);
+            });
+        } else {
+            showChargeOverlayOnMain(cfg, chargeAction, pct, false, shouldSleep);
+        }
+    }
+
+    private void showChargeOverlayOnMain(
+            HaloConfig cfg, String chargeAction, int pct, boolean isPreview, boolean shouldSleepOnFinish) {
+        if (chargePendingRemoveRunnable != null) {
+            mainHandler.removeCallbacks(chargePendingRemoveRunnable);
+            chargePendingRemoveRunnable.run();
+            chargePendingRemoveRunnable = null;
+        }
+        dismissChargeOverlay(false);
+        if (activeView != null) dismissOverlay(false);
+
+        DisplayManager dm = (DisplayManager) sysuiCtx.getSystemService(Context.DISPLAY_SERVICE);
+        Display targetDisplay = dm != null ? dm.getDisplay(Display.DEFAULT_DISPLAY) : null;
+        Context displayCtx = (targetDisplay != null) ? sysuiCtx.createDisplayContext(targetDisplay) : sysuiCtx;
+        final WindowManager wm = (WindowManager) displayCtx.getSystemService(Context.WINDOW_SERVICE);
+        if (wm == null) {
+            releaseTriggerWakeLock();
+            return;
+        }
+
+        final ChargeAnimView view = new ChargeAnimView(displayCtx);
+        view.setConfig(cfg);
+        view.setMiniPreviewMode(false);
+        boolean obeyRotationLock = cfg.followRotationLock && FoldedSensorGuard.isSystemRotationLocked(sysuiCtx);
+        if (obeyRotationLock) {
+            view.setUprightDegrees(-1);
+        } else {
+            int initDeg = FoldedSensorGuard.getLastKnownCoverDeg();
+            view.setUprightDegrees(initDeg < 0 ? 0 : toVerticalCallDeg(initDeg));
+            chargeUprightTracker = FoldedSensorGuard.registerUprightTracker(sysuiCtx, deg -> {
+                if (deg == 0 || deg == 180) {
+                    mainHandler.post(() -> {
+                        if (activeChargeView != null) activeChargeView.setUprightDegrees(deg);
+                    });
+                }
+            });
+        }
+
+        view.setOnClickListener(v -> {
+            if (activeChargeView == view) {
+                dismissChargeOverlay(false);
+            } else {
+                try { view.stopAndRelease(); } catch (Throwable ignored) {}
+                try { wm.removeViewImmediate(view); } catch (Throwable ignored) {}
+            }
+        });
+        view.setPlaybackListener(() -> mainHandler.post(() -> {
+            if (activeChargeView == view) {
+                dismissChargeOverlay(!isPreview && chargeWeWokeScreen);
+            } else {
+                try { view.stopAndRelease(); } catch (Throwable ignored) {}
+                try { wm.removeViewImmediate(view); } catch (Throwable ignored) {}
+            }
+        }));
+
+        if (!attachSystemOverlay(wm, view)) {
+            view.stopAndRelease();
+            releaseTriggerWakeLock();
+            return;
+        }
+        if (!isPreview) {
+            // 插电瞬间若澎湃 OS 原生充电动效延迟弹出叠加，240ms 后刷新布局序确保萌宠保持在最顶层
+            mainHandler.postDelayed(() -> {
+                if (activeChargeView == view && view.isAttachedToWindow()) {
+                    try { wm.updateViewLayout(view, view.getLayoutParams()); } catch (Throwable ignored) {}
+                }
+            }, 240L);
+        }
+
+        this.activeChargeWm = wm;
+        this.activeChargeView = view;
+        this.isChargePreviewSession = isPreview;
+        this.chargeWeWokeScreen = (!isPreview && shouldSleepOnFinish);
+        this.activeChargeStartedAtMs = SystemClock.elapsedRealtime();
+
+        chargeWatchdogRunnable = () -> {
+            chargeWatchdogRunnable = null;
+            if (activeChargeView == view) {
+                dismissChargeOverlay(!isPreview && chargeWeWokeScreen);
+            }
+        };
+        mainHandler.postDelayed(chargeWatchdogRunnable, 6000L);
+
+        if (!isPreview && !isScreenInteractive()) {
+            armFaceUnlockSuppression(FACE_SUPPRESS_MAX_MS);
+            wakeUpScreenNative();
+        }
+        String roleId = (cfg.chargeRoleId != null && !cfg.chargeRoleId.isEmpty()) ? cfg.chargeRoleId : "gemini";
+        view.startCharge(roleId, chargeAction, pct);
+    }
+
+    private void dismissChargeOverlay(boolean goToSleepFirst) {
+        if (chargeWatchdogRunnable != null) {
+            mainHandler.removeCallbacks(chargeWatchdogRunnable);
+            chargeWatchdogRunnable = null;
+        }
+        if (chargeUprightTracker != null) {
+            FoldedSensorGuard.unregisterTracker(sysuiCtx, chargeUprightTracker);
+            chargeUprightTracker = null;
+        }
+        final WindowManager wm = this.activeChargeWm;
+        final ChargeAnimView view = this.activeChargeView;
+        this.activeChargeWm = null;
+        this.activeChargeView = null;
+        this.isChargePreviewSession = false;
+        this.chargeWeWokeScreen = false;
+        if (view == null) {
+            if (!goToSleepFirst) clearFaceUnlockSuppression();
+            return;
+        }
+        // 播完瞬间立刻销毁硬件 MediaCodec
+        try { view.stopAndRelease(); } catch (Throwable ignored) {}
+        if (goToSleepFirst) {
+            lastOurSleepMs = SystemClock.elapsedRealtime();
+            goToSleepNative();
+            chargePendingRemoveRunnable = () -> {
+                chargePendingRemoveRunnable = null;
+                if (wm != null) {
+                    try { wm.removeViewImmediate(view); } catch (Throwable ignored) {}
+                }
+                if (activeChargeView == null && activeView == null) {
+                    clearFaceUnlockSuppression();
+                    releaseTriggerWakeLock();
+                }
+            };
+            mainHandler.postDelayed(chargePendingRemoveRunnable, 180L);
+        } else {
+            clearFaceUnlockSuppression();
+            if (wm != null) {
+                try { wm.removeViewImmediate(view); } catch (Throwable ignored) {}
+            }
+            if (activeChargeView == null && activeView == null) releaseTriggerWakeLock();
         }
     }
 }

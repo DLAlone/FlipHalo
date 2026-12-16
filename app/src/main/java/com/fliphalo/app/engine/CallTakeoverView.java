@@ -58,9 +58,13 @@ public final class CallTakeoverView extends View {
     private long startTimeMs = 0L;
     private boolean running = false;
 
-    // 交互按钮区域（viewer 坐标系）
+    // 交互按钮区域（viewer 坐标系，向上滑动触发接听/拒绝）
     private float decBtnX, decBtnY, accBtnX, accBtnY, btnRadius = 92f;
     private int pressedTarget = 0; // 0=none, 1=decline, 2=accept
+    private float dragStartVy = 0f;
+    private float dragOffsetY = 0f; // <= 0, 向上拖拽为负
+    private float swipeTriggerDist = 115f;
+    private float maxSwipeDist = 210f;
     private int lastViewerRot = 0;
 
     // 复用画笔与路径，避免 onDraw 分配
@@ -274,17 +278,21 @@ public final class CallTakeoverView extends View {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 pressedTarget = hit;
+                dragStartVy = vy;
+                dragOffsetY = 0f;
                 invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (pressedTarget != hit) {
-                    pressedTarget = hit;
+                if (pressedTarget != 0) {
+                    float pull = Math.max(0f, Math.min(maxSwipeDist, dragStartVy - vy));
+                    dragOffsetY = -pull;
                     invalidate();
                 }
                 return true;
             case MotionEvent.ACTION_UP:
-                int fired = (pressedTarget != 0 && pressedTarget == hit) ? pressedTarget : 0;
+                int fired = (pressedTarget != 0 && -dragOffsetY >= swipeTriggerDist) ? pressedTarget : 0;
                 pressedTarget = 0;
+                dragOffsetY = 0f;
                 invalidate();
                 if (fired == 1 && actionListener != null) {
                     actionListener.onDecline();
@@ -294,6 +302,7 @@ public final class CallTakeoverView extends View {
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 pressedTarget = 0;
+                dragOffsetY = 0f;
                 invalidate();
                 return true;
             default:
@@ -362,28 +371,33 @@ public final class CallTakeoverView extends View {
         float phase = (float) (loopT * Math.PI * 2.0);
         float s = Math.min(vw, vh) / 1208f;
 
-        // 1. 纯黑上的局部翡翠/主题极光晕染
-        paint.reset();
-        paint.setAntiAlias(true);
-        RadialGradient aura1 = new RadialGradient(
-                capMidX, capMidY, Math.max(vw, vh) * 0.42f,
-                new int[]{Color.argb(66, rA, gA, bA), Color.argb(18, rA, gA, bA), Color.TRANSPARENT},
-                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
-        paint.setShader(aura1);
-        canvas.drawRect(0, 0, vw, vh, paint);
-        paint.setShader(null);
+        int m = cfg != null ? cfg.callMode : HaloConfig.MODE_BOTH;
+        boolean showHalo = (m == HaloConfig.MODE_BOTH || m == HaloConfig.MODE_HALO_ONLY);
+        boolean showPet = (m == HaloConfig.MODE_BOTH || m == HaloConfig.MODE_ANIM_ONLY);
 
-        // 2. 双摄连体大胶囊：3 层交错扩张声波涟漪
-        paint.setStyle(Paint.Style.STROKE);
-        for (int k = 0; k < 3; k++) {
-            float p = (loopT + k / 3f) % 1f;
-            float expand = p * 230f * s;
-            int alpha = (int) (Math.pow(1f - p, 1.45) * 160f);
-            paint.setColor(Color.argb(Math.max(0, Math.min(255, alpha)),
-                    Math.min(255, rA + 40), Math.min(255, gA + 40), Math.min(255, bA + 40)));
-            paint.setStrokeWidth(Math.max(2f, (6.5f - p * 4f) * s));
-            tmpRect.set(capMinX - expand, capMinY - expand, capMaxX + expand, capMaxY + expand);
-            canvas.drawRoundRect(tmpRect, capR + expand, capR + expand, paint);
+        // 1. 纯黑上的局部翡翠/主题极光晕染 & 双摄连体胶囊声波涟漪（仅全开 / 仅光效时绘制）
+        if (showHalo) {
+            paint.reset();
+            paint.setAntiAlias(true);
+            RadialGradient aura1 = new RadialGradient(
+                    capMidX, capMidY, Math.max(vw, vh) * 0.42f,
+                    new int[]{Color.argb(66, rA, gA, bA), Color.argb(18, rA, gA, bA), Color.TRANSPARENT},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+            paint.setShader(aura1);
+            canvas.drawRect(0, 0, vw, vh, paint);
+            paint.setShader(null);
+
+            paint.setStyle(Paint.Style.STROKE);
+            for (int k = 0; k < 3; k++) {
+                float p = (loopT + k / 3f) % 1f;
+                float expand = p * 230f * s;
+                int alpha = (int) (Math.pow(1f - p, 1.45) * 160f);
+                paint.setColor(Color.argb(Math.max(0, Math.min(255, alpha)),
+                        Math.min(255, rA + 40), Math.min(255, gA + 40), Math.min(255, bA + 40)));
+                paint.setStrokeWidth(Math.max(2f, (6.5f - p * 4f) * s));
+                tmpRect.set(capMinX - expand, capMinY - expand, capMaxX + expand, capMaxY + expand);
+                canvas.drawRoundRect(tmpRect, capR + expand, capR + expand, paint);
+            }
         }
 
         // 构造双摄胶囊裁剪路径（用于把萌宠贴边裁切藏入胶囊光环后方）
@@ -407,11 +421,11 @@ public final class CallTakeoverView extends View {
         float btnMidX = (decBtnX + accBtnX) * 0.5f;
 
         // 3. 萌宠锚定：扒镜探头贴双摄边缘；举听筒/欢呼招手居中立于接听与拒绝键中间上方！
-        Drawable activePet = petDrawable;
+        Drawable activePet = showPet ? petDrawable : null;
         Bitmap activeMp4Bmp = null;
         boolean useFluidBundle = false;
         boolean centerAboveButtons = false;
-        if (callBundle != null) {
+        if (showPet && callBundle != null) {
             long elapsedMs = now - startTimeMs;
             if (callBundle.isMp4()) {
                 activeMp4Bmp = callBundle.getFrameAt(elapsedMs);
@@ -636,16 +650,31 @@ public final class CallTakeoverView extends View {
         float subW = subPaint.measureText(ellSub, 0, ellSub.length());
         canvas.drawText(ellSub, 0, ellSub.length(), infoCx - subW * 0.5f, eqY + 76f * s, subPaint);
 
-        // 6. 底部极简双按钮（坐标已于上方预先计算，直接绘制）
+        // 6. 底部向上滑动双按钮（对齐小米官方外屏来电手势，防误触）
         decBtnY = btnY;
         accBtnY = btnY;
+        swipeTriggerDist = 115f * s;
+        maxSwipeDist = 200f * s;
+
+        boolean decDragging = (pressedTarget == 1);
+        boolean accDragging = (pressedTarget == 2);
+        boolean decArmed = decDragging && (-dragOffsetY >= swipeTriggerDist);
+        boolean accArmed = accDragging && (-dragOffsetY >= swipeTriggerDist);
+        float curDecY = decBtnY + (decDragging ? dragOffsetY : 0f);
+        float curAccY = accBtnY + (accDragging ? dragOffsetY : 0f);
+
+        // 上滑导轨浅底胶囊 + 动态上滑箭头引导
+        drawSwipeRail(canvas, decBtnX, decBtnY, btnRadius, s, loopT, 0xFFEE423A, decDragging, decArmed);
+        drawSwipeRail(canvas, accBtnX, accBtnY, btnRadius, s, loopT, 0xFF18C462, accDragging, accArmed);
 
         // 挂断按钮（红）
-        float decScale = (pressedTarget == 1) ? 0.90f : 1.0f;
+        float decScale = decArmed ? 1.08f : (decDragging ? 0.96f : 1.0f);
+        paint.reset();
+        paint.setAntiAlias(true);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xFFEE423A);
-        canvas.drawCircle(decBtnX, decBtnY, btnRadius * decScale, paint);
-        drawHandsetGlyph(canvas, decBtnX, decBtnY, btnRadius * 0.48f * decScale, 0f);
+        canvas.drawCircle(decBtnX, curDecY, btnRadius * decScale, paint);
+        drawHandsetGlyph(canvas, decBtnX, curDecY, btnRadius * 0.48f * decScale, 0f);
 
         // 接听按钮（主题绿 + 双层呼吸邀请环）
         paint.setStyle(Paint.Style.STROKE);
@@ -656,19 +685,28 @@ public final class CallTakeoverView extends View {
             paint.setColor(Color.argb(Math.max(0, aa),
                     Math.min(255, rA + 40), Math.min(255, gA + 40), Math.min(255, bA + 40)));
             paint.setStrokeWidth(4.2f * s);
-            canvas.drawCircle(accBtnX, accBtnY, rr, paint);
+            canvas.drawCircle(accBtnX, curAccY, rr, paint);
         }
         float accBreath = 1f + 0.035f * (float) Math.sin(phase * 2f);
-        float accScale = (pressedTarget == 2) ? 0.90f : accBreath;
+        float accScale = accArmed ? 1.08f : (accDragging ? 0.96f : accBreath);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xFF18C462);
-        canvas.drawCircle(accBtnX, accBtnY, btnRadius * accScale, paint);
+        canvas.drawCircle(accBtnX, curAccY, btnRadius * accScale, paint);
         float handsetWiggle = (float) Math.sin(phase * 2f) * 6f;
-        drawHandsetGlyph(canvas, accBtnX, accBtnY, btnRadius * 0.48f * accScale, -135f + handsetWiggle);
+        drawHandsetGlyph(canvas, accBtnX, curAccY, btnRadius * 0.48f * accScale, -135f + handsetWiggle);
 
-        // 底部提示文字
-        String hint = "接听后自动进入通话 · 音量键静音";
-        hintPaint.setTextSize(30f * s);
+        // 底部动态提示文字
+        String hint;
+        if (decArmed) {
+            hint = "松手即可拒接来电";
+        } else if (accArmed) {
+            hint = "松手即可接听来电";
+        } else if (decDragging || accDragging) {
+            hint = "继续向上滑动...";
+        } else {
+            hint = "按住按钮向上滑动接听/拒接 · 音量键静音";
+        }
+        hintPaint.setTextSize(28f * s);
         float hintW = hintPaint.measureText(hint);
         float hintCx = !camOnBottom ? vw * 0.5f : (decBtnX + accBtnX) * 0.5f;
         canvas.drawText(hint, hintCx - hintW * 0.5f, vh * 0.945f, hintPaint);
@@ -705,5 +743,52 @@ public final class CallTakeoverView extends View {
         canvas.drawRoundRect(tmpRect, earH * 0.35f, earH * 0.35f, paint);
 
         canvas.restore();
+    }
+
+    /** 绘制向上滑动导轨与动态脉冲箭头引导 */
+    private void drawSwipeRail(
+            Canvas canvas, float cx, float baseY, float btnR, float s, float loopT,
+            int tintColor, boolean dragging, boolean armed) {
+        int rC = Color.red(tintColor), gC = Color.green(tintColor), bC = Color.blue(tintColor);
+        float railTop = baseY - swipeTriggerDist - btnR * 0.88f;
+        float railBottom = baseY + btnR * 1.04f;
+        float halfW = btnR * 1.04f;
+
+        paint.reset();
+        paint.setAntiAlias(true);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(Color.argb(dragging ? 56 : 24, rC, gC, bC));
+        tmpRect.set(cx - halfW, railTop, cx + halfW, railBottom);
+        canvas.drawRoundRect(tmpRect, halfW, halfW, paint);
+
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(1.5f, 3f * s));
+        paint.setColor(Color.argb(armed ? 210 : (dragging ? 120 : 48), rC, gC, bC));
+        canvas.drawRoundRect(tmpRect, halfW, halfW, paint);
+
+        if (armed) {
+            paint.setColor(Color.argb(180, rC, gC, bC));
+            paint.setStrokeWidth(Math.max(2f, 5f * s));
+            canvas.drawCircle(cx, baseY - swipeTriggerDist, btnR * 1.08f, paint);
+        }
+
+        // 双重向上小箭头脉冲
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        paint.setStrokeWidth(Math.max(2f, 4.5f * s));
+        float chevronW = 16f * s;
+        float chevronH = 10f * s;
+        for (int i = 0; i < 2; i++) {
+            float p = (loopT * 1.3f + i * 0.45f) % 1f;
+            float cy = baseY - btnR * 1.15f - p * (swipeTriggerDist * 0.72f);
+            int alpha = (int) (Math.sin(p * Math.PI) * (dragging ? 220 : 155));
+            paint.setColor(Color.argb(Math.max(0, Math.min(255, alpha)), 255, 255, 255));
+            capsulePath.reset();
+            capsulePath.moveTo(cx - chevronW, cy + chevronH);
+            capsulePath.lineTo(cx, cy);
+            capsulePath.lineTo(cx + chevronW, cy + chevronH);
+            canvas.drawPath(capsulePath, paint);
+        }
     }
 }

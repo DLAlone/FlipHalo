@@ -6,12 +6,18 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -120,7 +126,28 @@ public final class MainActivity extends Activity {
     private TextView actionDescLabel;
     private LinearLayout notifyWorkspaceContainer;
     private LinearLayout callWorkspaceContainer;
-    private int activeWorkspaceTab = 0; // 0 = 息屏通知, 1 = 来电接管
+    private LinearLayout chargeWorkspaceContainer;
+    private LinearLayout settingsWorkspaceContainer;
+    private int activeWorkspaceTab = 0; // 0 = 通知, 1 = 来电, 2 = 充电, 3 = 设置
+
+    private static final String PREFS_UI = "fliphalo_ui";
+    private static final String PREF_NAV_STYLE = "nav_style";   // 0 = 悬浮玻璃, 1 = 经典固定
+    private static final String PREF_THEME_MODE = "theme_mode"; // 0 = 跟随系统, 1 = 浅色, 2 = 深色
+    private static final String[] WORKSPACE_FULL_TITLES = {"息屏通知", "来电接管", "充电动画", "设置"};
+    private static final String[] NAV_SHORT_LABELS = {"通知", "来电", "充电", "设置"};
+    private int navStyle = 0;
+    private int themeMode = 0;
+    private int sysNavInsetBottom = 0;
+    private TextView headerTitleView;
+    private ScrollView mainScrollView;
+    private FrameLayout bottomNavHost;
+    private LinearLayout bottomNavRow;
+    private View bottomNavSlidingPill;
+    private final LinearLayout[] bottomNavItems = new LinearLayout[4];
+    private final NavIconView[] bottomNavIcons = new NavIconView[4];
+    private final TextView[] bottomNavLabels = new TextView[4];
+    private final FrameLayout[] bottomNavIconWraps = new FrameLayout[4];
+    private TextView settingsStatusSummary;
     private LinearLayout callHeroPreviewCard;
     private com.fliphalo.app.engine.CallTakeoverView callMiniPreviewView;
     private TextView callHeroNowPlayingLabel;
@@ -133,6 +160,18 @@ public final class MainActivity extends Activity {
     private String lastPreviewedCallActionId = "call_peek";
     private static final String[] CALL_ACT_KEYS = {"random", "call_peek", "call_handset", "call_dance"};
     private static final String[] CALL_ACT_LABELS = {"随机", "扒镜探头", "举听筒", "欢呼招手"};
+
+    private LinearLayout chargeHeroPreviewCard;
+    private com.fliphalo.app.engine.ChargeAnimView chargeMiniPreviewView;
+    private TextView chargeHeroNowPlayingLabel;
+    private LinearLayout chargeStickyPreviewCard;
+    private com.fliphalo.app.engine.ChargeAnimView chargeStickyPreviewView;
+    private TextView chargeStickyNowPlayingLabel;
+    private boolean chargeStickyDocked = false;
+    private LinearLayout chargeRoleRowContainer;
+    private final List<TextView> chargeColorDotViews = new ArrayList<>();
+    private static final String[] CHARGE_ACT_KEYS = {"eat", "full", "hungry"};
+    private static final String[] CHARGE_ACT_LABELS = {"干饭中", "吃饱了", "还没吃饱"};
 
     private LinearLayout petCardContainer;
     private LinearLayout fineDrawer;
@@ -150,6 +189,12 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (savedInstanceState != null) {
+            activeWorkspaceTab = savedInstanceState.getInt("active_tab", 0);
+        }
+        SharedPreferences uiPrefs = getSharedPreferences(PREFS_UI, MODE_PRIVATE);
+        navStyle = uiPrefs.getInt(PREF_NAV_STYLE, 0);
+        themeMode = uiPrefs.getInt(PREF_THEME_MODE, 0);
         initThemePalette();
         cfg = HaloConfig.load(this);
         cachedRealPreviewIcon = loadRealPreviewIcon();
@@ -158,12 +203,28 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("active_tab", activeWorkspaceTab);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         refreshModuleStatus();
         if (activeWorkspaceTab == 1) {
             setStickyDocked(false);
+            setChargeStickyDocked(false);
             refreshCallMiniPreview(false);
+        } else if (activeWorkspaceTab == 2) {
+            setStickyDocked(false);
+            setCallStickyDocked(false);
+            refreshChargeMiniPreview(false);
+        } else if (activeWorkspaceTab == 3) {
+            setStickyDocked(false);
+            setCallStickyDocked(false);
+            setChargeStickyDocked(false);
+            releaseAllPreviewViews();
         } else if (stickyDocked && stickyPreviewView != null) {
             stickyPreviewView.setConfig(cfg);
         } else if (miniPreviewView != null) {
@@ -186,6 +247,12 @@ public final class MainActivity extends Activity {
         }
         if (callStickyPreviewView != null) {
             callStickyPreviewView.stopAndRelease();
+        }
+        if (chargeMiniPreviewView != null) {
+            chargeMiniPreviewView.stopAndRelease();
+        }
+        if (chargeStickyPreviewView != null) {
+            chargeStickyPreviewView.stopAndRelease();
         }
     }
 
@@ -218,7 +285,13 @@ public final class MainActivity extends Activity {
 
     private void initThemePalette() {
         int nightMask = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        dark = (nightMask == Configuration.UI_MODE_NIGHT_YES);
+        if (themeMode == 1) {
+            dark = false;
+        } else if (themeMode == 2) {
+            dark = true;
+        } else {
+            dark = (nightMask == Configuration.UI_MODE_NIGHT_YES);
+        }
 
         cBg = dark ? 0xFF0A0C10 : 0xFFF4F5F8;
         cCard = dark ? 0xFF151822 : 0xFFFFFFFF;
@@ -239,7 +312,7 @@ public final class MainActivity extends Activity {
         Window w = getWindow();
         if (w != null) {
             w.setStatusBarColor(cBg);
-            w.setNavigationBarColor(cBg);
+            w.setNavigationBarColor(navStyle == 1 ? cCard : cBg);
             View decor = w.getDecorView();
             int flags = decor.getSystemUiVisibility();
             if (!dark) {
@@ -262,6 +335,7 @@ public final class MainActivity extends Activity {
         outer.setBackgroundColor(cBg);
 
         ScrollView scroll = new ScrollView(this);
+        mainScrollView = scroll;
         scroll.setBackgroundColor(cBg);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setFillViewport(true);
@@ -270,7 +344,7 @@ public final class MainActivity extends Activity {
 
         final LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(14), dp(18), dp(36));
+        root.setPadding(dp(18), dp(14), dp(18), dp(120));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -296,38 +370,68 @@ public final class MainActivity extends Activity {
         callStickyPreviewCard.setVisibility(View.GONE);
         outer.addView(callStickyPreviewCard);
 
+        // 充电动画页专属顶部吸顶悬浮实时预览栏
+        chargeStickyPreviewCard = buildChargeStickyFloatingPreviewBar();
+        FrameLayout.LayoutParams chargeStickyLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        chargeStickyLp.leftMargin = dp(12);
+        chargeStickyLp.rightMargin = dp(12);
+        chargeStickyLp.topMargin = dp(10);
+        chargeStickyPreviewCard.setLayoutParams(chargeStickyLp);
+        chargeStickyPreviewCard.setVisibility(View.GONE);
+        outer.addView(chargeStickyPreviewCard);
+
         outer.setOnApplyWindowInsetsListener((v, insets) -> {
             int top = insets.getSystemWindowInsetTop();
             int bot = insets.getSystemWindowInsetBottom();
-            root.setPadding(dp(18), top + dp(12), dp(18), bot + dp(32));
+            sysNavInsetBottom = bot;
+            root.setPadding(dp(18), top + dp(12), dp(18), bot + dp(120));
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) stickyPreviewCard.getLayoutParams();
             lp.topMargin = top + dp(8);
             stickyPreviewCard.setLayoutParams(lp);
             FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) callStickyPreviewCard.getLayoutParams();
             clp.topMargin = top + dp(8);
             callStickyPreviewCard.setLayoutParams(clp);
+            FrameLayout.LayoutParams chlp = (FrameLayout.LayoutParams) chargeStickyPreviewCard.getLayoutParams();
+            chlp.topMargin = top + dp(8);
+            chargeStickyPreviewCard.setLayoutParams(chlp);
+            applyBottomNavStyle();
             return insets;
         });
 
         scroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
             if (activeWorkspaceTab == 0) {
                 setCallStickyDocked(false);
+                setChargeStickyDocked(false);
                 if (heroPreviewCard == null) return;
                 int threshold = heroPreviewCard.getBottom() - dp(36);
                 if (threshold > 0) {
                     setStickyDocked(scrollY > threshold);
                 }
-            } else {
+            } else if (activeWorkspaceTab == 1) {
                 setStickyDocked(false);
+                setChargeStickyDocked(false);
                 if (callHeroPreviewCard == null) return;
                 int threshold = callHeroPreviewCard.getBottom() - dp(36);
                 if (threshold > 0) {
                     setCallStickyDocked(scrollY > threshold);
                 }
+            } else if (activeWorkspaceTab == 2) {
+                setStickyDocked(false);
+                setCallStickyDocked(false);
+                if (chargeHeroPreviewCard == null) return;
+                int threshold = chargeHeroPreviewCard.getBottom() - dp(36);
+                if (threshold > 0) {
+                    setChargeStickyDocked(scrollY > threshold);
+                }
+            } else {
+                setStickyDocked(false);
+                setCallStickyDocked(false);
+                setChargeStickyDocked(false);
             }
         });
 
-        // 1. 顶部标题区：左侧大标题，右上角置顶「状态胶囊 + 重启界面」
+        // 1. 顶部标题区：左上角大标题（随底部导航切换动态标识当前界面），右上角置顶「状态胶囊 + 重启界面」
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -342,15 +446,15 @@ public final class MainActivity extends Activity {
         titleBox.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.addView(titleBox);
 
-        TextView title = new TextView(this);
-        title.setText("外屏灵光");
-        title.setTextSize(25f);
-        title.setTypeface(null, Typeface.BOLD);
-        title.setTextColor(cText);
-        titleBox.addView(title);
+        headerTitleView = new TextView(this);
+        headerTitleView.setText(WORKSPACE_FULL_TITLES[Math.max(0, Math.min(3, activeWorkspaceTab))]);
+        headerTitleView.setTextSize(26f);
+        headerTitleView.setTypeface(null, Typeface.BOLD);
+        headerTitleView.setTextColor(cText);
+        titleBox.addView(headerTitleView);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText(CameraGeometry.deviceDisplayName());
+        subtitle.setText("外屏灵光 · " + CameraGeometry.deviceDisplayName());
         subtitle.setTextSize(12f);
         subtitle.setTextColor(cSub);
         subtitle.setPadding(0, dp(2), 0, 0);
@@ -386,40 +490,6 @@ public final class MainActivity extends Activity {
         // 1.5 首次启用 / 新版待加载引导卡（一旦系统界面成功加载当前最新版，整张卡片自动隐藏不占空间）
         buildOnboardingCard(root);
 
-        // 1.8 顶部一级工作区切换栏：息屏通知 | 来电接管
-        LinearLayout topTabWrap = new LinearLayout(this);
-        topTabWrap.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams ttwLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ttwLp.topMargin = dp(2);
-        ttwLp.bottomMargin = dp(12);
-        topTabWrap.setLayoutParams(ttwLp);
-        addSegmentRow(topTabWrap,
-                new String[]{"息屏通知", "来电接管"},
-                activeWorkspaceTab,
-                idx -> {
-                    activeWorkspaceTab = idx;
-                    if (notifyWorkspaceContainer != null) {
-                        notifyWorkspaceContainer.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
-                    }
-                    if (callWorkspaceContainer != null) {
-                        callWorkspaceContainer.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
-                    }
-                    if (idx == 1) {
-                        setStickyDocked(false);
-                        setCallStickyDocked(false);
-                        if (miniPreviewView != null) miniPreviewView.stopAndRelease();
-                        scroll.scrollTo(0, 0);
-                        refreshCallMiniPreview(false);
-                    } else {
-                        setCallStickyDocked(false);
-                        if (callMiniPreviewView != null) callMiniPreviewView.stopAndRelease();
-                        scroll.scrollTo(0, 0);
-                        if (miniPreviewView != null) miniPreviewView.setConfig(cfg);
-                    }
-                });
-        root.addView(topTabWrap);
-
         // === 工作区 A：息屏消息通知 ===
         notifyWorkspaceContainer = new LinearLayout(this);
         notifyWorkspaceContainer.setOrientation(LinearLayout.VERTICAL);
@@ -432,6 +502,20 @@ public final class MainActivity extends Activity {
         callWorkspaceContainer.setVisibility(activeWorkspaceTab == 1 ? View.VISIBLE : View.GONE);
         buildCallWorkspace(callWorkspaceContainer);
         root.addView(callWorkspaceContainer);
+
+        // === 工作区 C：充电动画（48fps 单次 4 秒息屏干饭/吃饱秀） ===
+        chargeWorkspaceContainer = new LinearLayout(this);
+        chargeWorkspaceContainer.setOrientation(LinearLayout.VERTICAL);
+        chargeWorkspaceContainer.setVisibility(activeWorkspaceTab == 2 ? View.VISIBLE : View.GONE);
+        buildChargeWorkspace(chargeWorkspaceContainer);
+        root.addView(chargeWorkspaceContainer);
+
+        // === 工作区 D：设置（底栏风格 / 主题 / 模块维护 / 开源与社区） ===
+        settingsWorkspaceContainer = new LinearLayout(this);
+        settingsWorkspaceContainer.setOrientation(LinearLayout.VERTICAL);
+        settingsWorkspaceContainer.setVisibility(activeWorkspaceTab == 3 ? View.VISIBLE : View.GONE);
+        buildSettingsWorkspace(settingsWorkspaceContainer);
+        root.addView(settingsWorkspaceContainer);
 
         // 2. 顶部 1:1 实时外屏实景预览卡（隶属消息通知工作区）
         buildLivePreviewCard(notifyWorkspaceContainer);
@@ -749,6 +833,9 @@ public final class MainActivity extends Activity {
         // 7. 底部极简折叠项：特殊厚壳精细微调
         buildCollapsedFineTuneFooter(notifyWorkspaceContainer);
 
+        // 8. 底部一级导航栏（支持悬浮玻璃风 / 经典固定底栏切换）
+        buildBottomNavBar(outer);
+
         return outer;
     }
 
@@ -810,13 +897,16 @@ public final class MainActivity extends Activity {
         addSectionHeader(parent, "接管设置");
         LinearLayout callSwitchCard = makeCard(parent);
 
-        addSwitchRow(callSwitchCard,
-                "启用外屏系统电话接管",
-                "合盖收到系统/运营商来电时，自动接管外屏显示纯黑 OLED 极光与 24fps 来电萌宠",
-                cfg.callTakeoverEnabled,
-                checked -> {
-                    cfg.callTakeoverEnabled = checked;
+        addRowLabel(callSwitchCard, "显示内容", "「全开」同时显示极光流光与来电萌宠；选「仅萌宠」可单独关闭镜头光效");
+        addSegmentRow(callSwitchCard,
+                new String[]{"关闭", "全开", "仅光效", "仅萌宠"},
+                cfg.callMode,
+                idx -> {
+                    cfg.callMode = idx;
+                    cfg.callTakeoverEnabled = (idx != HaloConfig.MODE_OFF);
                     cfg.saveAndSync(this);
+                    if (callMiniPreviewView != null) callMiniPreviewView.setConfig(cfg);
+                    if (callStickyPreviewView != null && callStickyDocked) callStickyPreviewView.setConfig(cfg);
                 });
 
         addDivider(callSwitchCard);
@@ -867,12 +957,556 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void buildCommunityAboutFooter(LinearLayout parent) {
+        addSectionHeader(parent, "开源与社区");
+        LinearLayout aboutCard = makeCard(parent);
+
+        addLinkActionRow(aboutCard,
+                "GitHub Releases（检查更新 / 源码）",
+                "https://github.com/DLAlone/FlipHalo/releases",
+                "点击直达 Releases 下载页（LSPosed 仓库也可直接搜索 FlipHalo）",
+                true);
+
+        addDivider(aboutCard);
+
+        addLinkActionRow(aboutCard,
+                "酷安作者主页（BUG 反馈 / 催更 / 交流）",
+                "http://www.coolapk.com/u/29910257",
+                "点击跳转酷安（长按可复制主页链接）",
+                false);
+    }
+
+    private void addLinkActionRow(LinearLayout card, String title, final String url, String sub, boolean primaryBadge) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(2), 0, dp(2));
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        info.setPadding(0, 0, dp(10), 0);
+        row.addView(info);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText(title);
+        tvTitle.setTextSize(14f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        tvTitle.setTextColor(cText);
+        info.addView(tvTitle);
+
+        TextView tvUrl = new TextView(this);
+        tvUrl.setText(url);
+        tvUrl.setTextSize(11.5f);
+        tvUrl.setTextColor(cAccent);
+        tvUrl.setPadding(0, dp(2), 0, dp(2));
+        tvUrl.setSingleLine(true);
+        tvUrl.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        info.addView(tvUrl);
+
+        TextView tvSub = new TextView(this);
+        tvSub.setText(sub);
+        tvSub.setTextSize(11.5f);
+        tvSub.setTextColor(cSub);
+        info.addView(tvSub);
+
+        TextView goBtn = new TextView(this);
+        goBtn.setText("前往 ↗");
+        goBtn.setTextSize(12f);
+        goBtn.setTypeface(null, Typeface.BOLD);
+        goBtn.setTextColor(primaryBadge ? cAccentText : cText);
+        goBtn.setPadding(dp(12), dp(7), dp(12), dp(7));
+        goBtn.setBackground(pillBg(primaryBadge ? cAccent : cTrack, 0, 10));
+        row.addView(goBtn);
+
+        row.setOnClickListener(v -> {
+            try {
+                Intent it = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                startActivity(it);
+            } catch (Throwable t) {
+                copyTextToClipboard(url);
+                toast("未找到可用浏览器，已自动复制链接");
+            }
+        });
+        row.setOnLongClickListener(v -> {
+            copyTextToClipboard(url);
+            toast("已复制链接：" + url);
+            return true;
+        });
+
+        card.addView(row);
+    }
+
+    private void copyTextToClipboard(String text) {
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("FlipHalo", text));
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** 切换一级工作区（0=息屏通知, 1=来电接管, 2=充电动画, 3=设置）并同步左上角大标题与底部导航高亮 */
+    private void switchWorkspaceTab(int idx) {
+        if (idx < 0 || idx > 3) idx = 0;
+        activeWorkspaceTab = idx;
+        if (headerTitleView != null) {
+            headerTitleView.setText(WORKSPACE_FULL_TITLES[idx]);
+        }
+        if (notifyWorkspaceContainer != null) {
+            notifyWorkspaceContainer.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+        }
+        if (callWorkspaceContainer != null) {
+            callWorkspaceContainer.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+        }
+        if (chargeWorkspaceContainer != null) {
+            chargeWorkspaceContainer.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+        }
+        if (settingsWorkspaceContainer != null) {
+            settingsWorkspaceContainer.setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+        }
+        updateBottomNavSelection(true);
+        setStickyDocked(false);
+        setCallStickyDocked(false);
+        setChargeStickyDocked(false);
+        if (mainScrollView != null) {
+            mainScrollView.scrollTo(0, 0);
+        }
+        if (idx == 0) {
+            if (callMiniPreviewView != null) callMiniPreviewView.stopAndRelease();
+            if (chargeMiniPreviewView != null) chargeMiniPreviewView.stopAndRelease();
+            if (miniPreviewView != null) miniPreviewView.setConfig(cfg);
+        } else if (idx == 1) {
+            if (miniPreviewView != null) miniPreviewView.stopAndRelease();
+            if (chargeMiniPreviewView != null) chargeMiniPreviewView.stopAndRelease();
+            refreshCallMiniPreview(false);
+        } else if (idx == 2) {
+            if (miniPreviewView != null) miniPreviewView.stopAndRelease();
+            if (callMiniPreviewView != null) callMiniPreviewView.stopAndRelease();
+            refreshChargeMiniPreview(false);
+        } else {
+            releaseAllPreviewViews();
+            updateSettingsStatusText();
+        }
+    }
+
+    /** 独立「设置」页：外观与导航（悬浮玻璃 / 经典固定）、深浅主题、模块状态与维护、GitHub Releases & 酷安主页 */
+    private void buildSettingsWorkspace(LinearLayout parent) {
+        addSectionHeader(parent, "外观与导航");
+        LinearLayout appearanceCard = makeCard(parent);
+        addRowLabel(appearanceCard, "底部导航栏风格", "悬浮玻璃风可让内容从胶囊后穿过；经典固定风贴底对齐");
+        addSegmentRow(appearanceCard,
+                new String[]{"悬浮玻璃", "经典固定"},
+                navStyle,
+                idx -> {
+                    if (idx == navStyle) return;
+                    navStyle = idx;
+                    getSharedPreferences(PREFS_UI, MODE_PRIVATE).edit().putInt(PREF_NAV_STYLE, navStyle).apply();
+                    applyBottomNavStyle();
+                    Window w = getWindow();
+                    if (w != null) {
+                        w.setNavigationBarColor(navStyle == 1 ? cCard : cBg);
+                    }
+                });
+
+        addDivider(appearanceCard);
+        addRowLabel(appearanceCard, "界面主题", "切换应用主界面的浅色 / 深色显示模式");
+        addSegmentRow(appearanceCard,
+                new String[]{"跟随系统", "浅色", "深色"},
+                themeMode,
+                idx -> {
+                    if (idx == themeMode) return;
+                    themeMode = idx;
+                    getSharedPreferences(PREFS_UI, MODE_PRIVATE).edit().putInt(PREF_THEME_MODE, themeMode).apply();
+                    recreate();
+                });
+
+        addSectionHeader(parent, "模块与维护");
+        LinearLayout maintainCard = makeCard(parent);
+
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout statusInfo = new LinearLayout(this);
+        statusInfo.setOrientation(LinearLayout.VERTICAL);
+        statusInfo.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        statusInfo.setPadding(0, 0, dp(10), 0);
+        TextView stTitle = new TextView(this);
+        stTitle.setText("模块运行状态");
+        stTitle.setTextSize(14f);
+        stTitle.setTypeface(null, Typeface.BOLD);
+        stTitle.setTextColor(cText);
+        statusInfo.addView(stTitle);
+
+        settingsStatusSummary = new TextView(this);
+        settingsStatusSummary.setTextSize(12f);
+        settingsStatusSummary.setTextColor(cSub);
+        settingsStatusSummary.setPadding(0, dp(3), 0, 0);
+        statusInfo.addView(settingsStatusSummary);
+        updateSettingsStatusText();
+        statusRow.addView(statusInfo);
+
+        TextView guideBtn = new TextView(this);
+        guideBtn.setText("激活指南");
+        guideBtn.setTextSize(12f);
+        guideBtn.setTypeface(null, Typeface.BOLD);
+        guideBtn.setTextColor(cAccent);
+        guideBtn.setPadding(dp(12), dp(7), dp(12), dp(7));
+        guideBtn.setBackground(pillBg(dark ? 0xFF1A2540 : 0xFFEFF4FF, 0, 10));
+        guideBtn.setOnClickListener(v -> showActivationGuide());
+        statusRow.addView(guideBtn);
+        maintainCard.addView(statusRow);
+
+        addDivider(maintainCard);
+
+        LinearLayout resetRow = new LinearLayout(this);
+        resetRow.setOrientation(LinearLayout.HORIZONTAL);
+        resetRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout resetInfo = new LinearLayout(this);
+        resetInfo.setOrientation(LinearLayout.VERTICAL);
+        resetInfo.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        resetInfo.setPadding(0, 0, dp(10), 0);
+        TextView rsTitle = new TextView(this);
+        rsTitle.setText("恢复默认配置");
+        rsTitle.setTextSize(14f);
+        rsTitle.setTypeface(null, Typeface.BOLD);
+        rsTitle.setTextColor(cText);
+        resetInfo.addView(rsTitle);
+        TextView rsSub = new TextView(this);
+        rsSub.setText("将通知、来电接管与充电动画全部恢复为推荐出厂设置");
+        rsSub.setTextSize(12f);
+        rsSub.setTextColor(cSub);
+        rsSub.setPadding(0, dp(2), 0, 0);
+        resetInfo.addView(rsSub);
+        resetRow.addView(resetInfo);
+
+        TextView resetBtn = new TextView(this);
+        resetBtn.setText("重置");
+        resetBtn.setTextSize(12f);
+        resetBtn.setTypeface(null, Typeface.BOLD);
+        resetBtn.setTextColor(cWarn);
+        resetBtn.setPadding(dp(14), dp(7), dp(14), dp(7));
+        resetBtn.setBackground(pillBg(cWarnBg, 0, 10));
+        resetBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("恢复默认配置")
+                .setMessage("确定将所有光效、萌宠、来电与充电设置恢复为默认参数吗？")
+                .setPositiveButton("确定恢复", (d, w) -> {
+                    cfg = new HaloConfig();
+                    cfg.saveAndSync(MainActivity.this);
+                    toast("已恢复默认配置");
+                    recreate();
+                })
+                .setNegativeButton("取消", null)
+                .show());
+        resetRow.addView(resetBtn);
+        maintainCard.addView(resetRow);
+
+        buildCommunityAboutFooter(parent);
+
+        TextView verCaption = new TextView(this);
+        String verLabel = "FlipHalo";
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            verLabel = "FlipHalo v" + pi.versionName + " (" + pi.versionCode + ") · " + CameraGeometry.deviceDisplayName();
+        } catch (Throwable ignored) {}
+        verCaption.setText(verLabel);
+        verCaption.setTextSize(11.5f);
+        verCaption.setTextColor(cSub);
+        verCaption.setGravity(Gravity.CENTER_HORIZONTAL);
+        verCaption.setPadding(0, dp(14), 0, dp(4));
+        parent.addView(verCaption);
+    }
+
+    private void updateSettingsStatusText() {
+        if (settingsStatusSummary == null) return;
+        boolean lposedOn = FlipHaloBridge.isModuleActive();
+        boolean upToDate = isSysUiUpToDate();
+        String stateText = upToDate
+                ? "系统界面已加载最新模块"
+                : (sysUiPongReceived ? "系统界面需重启加载新版" : (lposedOn ? "LSPosed 已激活，待重启系统界面" : "LSPosed 尚未激活"));
+        settingsStatusSummary.setText(stateText + " · Root " + (rootGranted ? "已授权" : "未授权/免Root模式"));
+    }
+
+    /** 构建底部 4 项短词导航栏（通知 · 来电 · 充电 · 设置） */
+    private void buildBottomNavBar(FrameLayout outer) {
+        bottomNavHost = new FrameLayout(this);
+        bottomNavHost.setClipToPadding(false);
+        bottomNavHost.setClipChildren(false);
+
+        bottomNavSlidingPill = new View(this);
+        FrameLayout.LayoutParams pillLp = new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT);
+        bottomNavSlidingPill.setLayoutParams(pillLp);
+        bottomNavHost.addView(bottomNavSlidingPill);
+
+        bottomNavRow = new LinearLayout(this);
+        bottomNavRow.setOrientation(LinearLayout.HORIZONTAL);
+        bottomNavRow.setGravity(Gravity.CENTER_VERTICAL);
+        bottomNavRow.setClipToPadding(false);
+        bottomNavHost.addView(bottomNavRow, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        for (int i = 0; i < 4; i++) {
+            final int tabIdx = i;
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            item.setPadding(dp(2), dp(7), dp(2), dp(7));
+
+            FrameLayout iconWrap = new FrameLayout(this);
+            LinearLayout.LayoutParams iwLp = new LinearLayout.LayoutParams(dp(56), dp(30));
+            iwLp.bottomMargin = dp(2);
+            iconWrap.setLayoutParams(iwLp);
+
+            NavIconView icon = new NavIconView(this, i);
+            FrameLayout.LayoutParams icLp = new FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER);
+            icon.setLayoutParams(icLp);
+            iconWrap.addView(icon);
+            item.addView(iconWrap);
+
+            TextView label = new TextView(this);
+            label.setText(NAV_SHORT_LABELS[i]);
+            label.setTextSize(12.5f);
+            label.setGravity(Gravity.CENTER);
+            label.setSingleLine(true);
+            item.addView(label);
+
+            item.setOnClickListener(v -> {
+                if (activeWorkspaceTab != tabIdx) {
+                    switchWorkspaceTab(tabIdx);
+                } else if (mainScrollView != null) {
+                    mainScrollView.smoothScrollTo(0, 0);
+                }
+            });
+
+            bottomNavItems[i] = item;
+            bottomNavIconWraps[i] = iconWrap;
+            bottomNavIcons[i] = icon;
+            bottomNavLabels[i] = label;
+            bottomNavRow.addView(item);
+        }
+
+        bottomNavHost.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
+                updateBottomNavSelection(false);
+            }
+        });
+
+        outer.addView(bottomNavHost);
+        applyBottomNavStyle();
+        updateBottomNavSelection(false);
+    }
+
+    /** 根据 navStyle 应用「悬浮玻璃风」或「经典固定风」外观与外边距 */
+    private void applyBottomNavStyle() {
+        if (bottomNavHost == null) return;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        if (navStyle == 0) {
+            // 悬浮玻璃风：抬高悬浮距底栏，胶囊底色完整包裹「图标 + 汉字」并带滑动玻璃动效
+            lp.leftMargin = dp(16);
+            lp.rightMargin = dp(16);
+            lp.bottomMargin = sysNavInsetBottom + dp(24);
+            bottomNavHost.setLayoutParams(lp);
+            bottomNavHost.setPadding(dp(6), dp(6), dp(6), dp(6));
+            bottomNavHost.setElevation(dp(14));
+
+            GradientDrawable glass = new GradientDrawable();
+            glass.setCornerRadius(dp(32));
+            glass.setColor(dark ? 0xE0161B26 : 0xF0FFFFFF);
+            glass.setStroke(dp(1), dark ? 0x42FFFFFF : 0x240F172A);
+            bottomNavHost.setBackground(glass);
+
+            for (int i = 0; i < 4; i++) {
+                if (bottomNavItems[i] != null) {
+                    bottomNavItems[i].setPadding(dp(2), dp(7), dp(2), dp(7));
+                }
+            }
+            if (bottomNavSlidingPill != null) {
+                bottomNavSlidingPill.setVisibility(View.VISIBLE);
+                GradientDrawable pill = new GradientDrawable();
+                pill.setCornerRadius(dp(26));
+                pill.setColor(dark ? 0x3D5B8BFF : 0x1E3B6CF5);
+                pill.setStroke(dp(1), dark ? 0x527DA6FF : 0x2B3B6CF5);
+                bottomNavSlidingPill.setBackground(pill);
+            }
+        } else {
+            // 经典固定风：SSU / LSPosed 同款贴底全宽导航栏 + 顶部细分隔线
+            lp.leftMargin = 0;
+            lp.rightMargin = 0;
+            lp.bottomMargin = 0;
+            bottomNavHost.setLayoutParams(lp);
+            bottomNavHost.setPadding(dp(8), dp(8), dp(8), sysNavInsetBottom + dp(8));
+            bottomNavHost.setElevation(dp(8));
+
+            GradientDrawable topHairline = new GradientDrawable();
+            topHairline.setColor(cStroke);
+            GradientDrawable solidBg = new GradientDrawable();
+            solidBg.setColor(cCard);
+            LayerDrawable barBg = new LayerDrawable(new Drawable[]{topHairline, solidBg});
+            barBg.setLayerInset(1, 0, dp(1), 0, 0);
+            bottomNavHost.setBackground(barBg);
+
+            for (int i = 0; i < 4; i++) {
+                if (bottomNavItems[i] != null) {
+                    bottomNavItems[i].setPadding(dp(2), dp(4), dp(2), dp(4));
+                }
+            }
+            if (bottomNavSlidingPill != null) {
+                bottomNavSlidingPill.setVisibility(View.GONE);
+            }
+        }
+        updateBottomNavSelection(false);
+    }
+
+    private void updateBottomNavSelection(boolean animate) {
+        for (int i = 0; i < 4; i++) {
+            boolean sel = (i == activeWorkspaceTab);
+            if (bottomNavIcons[i] != null) {
+                bottomNavIcons[i].setTintColor(sel ? cAccent : cSub, sel);
+            }
+            if (bottomNavLabels[i] != null) {
+                bottomNavLabels[i].setTextColor(sel ? cAccent : cSub);
+                bottomNavLabels[i].setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
+            }
+            if (bottomNavIconWraps[i] != null) {
+                if (navStyle == 1 && sel) {
+                    int pillColor = dark ? 0x335B8BFF : 0x1F3B6CF5;
+                    bottomNavIconWraps[i].setBackground(pillBg(pillColor, 0, 15));
+                } else {
+                    bottomNavIconWraps[i].setBackground(null);
+                }
+            }
+        }
+        if (navStyle == 0 && bottomNavSlidingPill != null && bottomNavRow != null) {
+            bottomNavHost.post(() -> {
+                int rowW = bottomNavRow.getWidth();
+                int rowH = bottomNavRow.getHeight();
+                if (rowW <= 0 || rowH <= 0) return;
+                int slotW = rowW / 4;
+                ViewGroup.LayoutParams plp = bottomNavSlidingPill.getLayoutParams();
+                if (plp.width != slotW || plp.height != rowH) {
+                    plp.width = slotW;
+                    plp.height = rowH;
+                    bottomNavSlidingPill.setLayoutParams(plp);
+                }
+                float targetX = activeWorkspaceTab * (float) slotW;
+                if (animate) {
+                    bottomNavSlidingPill.animate().cancel();
+                    bottomNavSlidingPill.animate()
+                            .translationX(targetX)
+                            .setDuration(240L)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(0.65f))
+                            .start();
+                } else {
+                    bottomNavSlidingPill.animate().cancel();
+                    bottomNavSlidingPill.setTranslationX(targetX);
+                }
+            });
+        }
+    }
+
+    /** 极简矢量底部导航图标（0=通知铃铛, 1=来电听筒, 2=充电闪电, 3=设置齿轮） */
+    private static final class NavIconView extends View {
+        private final int kind;
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF rect = new RectF();
+        private boolean active = false;
+
+        NavIconView(Context ctx, int kind) {
+            super(ctx);
+            this.kind = kind;
+            float d = ctx.getResources().getDisplayMetrics().density;
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeWidth(2.0f * d);
+            strokePaint.setStrokeCap(Paint.Cap.ROUND);
+            strokePaint.setStrokeJoin(Paint.Join.ROUND);
+            fillPaint.setStyle(Paint.Style.FILL);
+        }
+
+        void setTintColor(int color, boolean active) {
+            this.active = active;
+            strokePaint.setColor(color);
+            fillPaint.setColor((color & 0x00FFFFFF) | 0x2E000000);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float u = Math.min(w, h) / 24f;
+            path.reset();
+            if (kind == 0) {
+                // 通知铃铛
+                path.moveTo(6f * u, 16f * u);
+                path.lineTo(18f * u, 16f * u);
+                path.cubicTo(16.6f * u, 14.4f * u, 16.5f * u, 11.5f * u, 16.5f * u, 9.5f * u);
+                path.cubicTo(16.5f * u, 6.4f * u, 14.5f * u, 4.2f * u, 12f * u, 4.2f * u);
+                path.cubicTo(9.5f * u, 4.2f * u, 7.5f * u, 6.4f * u, 7.5f * u, 9.5f * u);
+                path.cubicTo(7.5f * u, 11.5f * u, 7.4f * u, 14.4f * u, 6f * u, 16f * u);
+                path.close();
+                if (active) c.drawPath(path, fillPaint);
+                c.drawPath(path, strokePaint);
+                c.drawLine(4.5f * u, 16f * u, 19.5f * u, 16f * u, strokePaint);
+                rect.set(9.8f * u, 17.5f * u, 14.2f * u, 20.5f * u);
+                c.drawArc(rect, 0f, 180f, false, strokePaint);
+            } else if (kind == 1) {
+                // 来电听筒
+                path.moveTo(6.5f * u, 4.8f * u);
+                path.lineTo(9.2f * u, 4.8f * u);
+                path.lineTo(10.6f * u, 8.6f * u);
+                path.lineTo(8.6f * u, 10.4f * u);
+                path.quadTo(10.2f * u, 13.8f * u, 13.6f * u, 15.4f * u);
+                path.lineTo(15.4f * u, 13.4f * u);
+                path.lineTo(19.2f * u, 14.8f * u);
+                path.lineTo(19.2f * u, 17.5f * u);
+                path.cubicTo(19.2f * u, 18.8f * u, 18.1f * u, 19.8f * u, 16.8f * u, 19.6f * u);
+                path.cubicTo(9.8f * u, 18.9f * u, 5.1f * u, 14.2f * u, 4.4f * u, 7.2f * u);
+                path.cubicTo(4.2f * u, 5.9f * u, 5.2f * u, 4.8f * u, 6.5f * u, 4.8f * u);
+                path.close();
+                if (active) c.drawPath(path, fillPaint);
+                c.drawPath(path, strokePaint);
+            } else if (kind == 2) {
+                // 充电闪电
+                path.moveTo(13.2f * u, 3.2f * u);
+                path.lineTo(6.2f * u, 13.2f * u);
+                path.lineTo(11.6f * u, 13.2f * u);
+                path.lineTo(10.8f * u, 20.8f * u);
+                path.lineTo(17.8f * u, 10.8f * u);
+                path.lineTo(12.4f * u, 10.8f * u);
+                path.close();
+                if (active) c.drawPath(path, fillPaint);
+                c.drawPath(path, strokePaint);
+            } else {
+                // 设置齿轮（圆环 + 6 齿）
+                float cx = 12f * u;
+                float cy = 12f * u;
+                if (active) c.drawCircle(cx, cy, 6.2f * u, fillPaint);
+                c.drawCircle(cx, cy, 3.2f * u, strokePaint);
+                c.drawCircle(cx, cy, 6.5f * u, strokePaint);
+                for (int a = 0; a < 360; a += 60) {
+                    double rad = Math.toRadians(a);
+                    float x1 = cx + (float) Math.cos(rad) * 6.8f * u;
+                    float y1 = cy + (float) Math.sin(rad) * 6.8f * u;
+                    float x2 = cx + (float) Math.cos(rad) * 9.0f * u;
+                    float y2 = cy + (float) Math.sin(rad) * 9.0f * u;
+                    c.drawLine(x1, y1, x2, y2, strokePaint);
+                }
+            }
+        }
+    }
+
     private void triggerCallLivePreview() {
         cfg.saveAndSync(this);
         Intent it = new Intent(FlipHaloBridge.ACTION_PREVIEW_CALL);
         it.putExtra(FlipHaloBridge.EXTRA_CONFIG_JSON, cfg.toJson());
         sendBroadcast(it);
-        Toast.makeText(MainActivity.this, "已触发外屏模拟来电（点击红/绿按钮退出）", Toast.LENGTH_SHORT).show();
+        Toast.makeText(MainActivity.this, "已触发外屏模拟来电（向上滑动红/绿按钮退出）", Toast.LENGTH_SHORT).show();
     }
 
     private void rebuildCallRoleRow() {
@@ -884,7 +1518,7 @@ public final class MainActivity extends Activity {
         for (CharacterPackManager.RoleGroup role : roles) {
             boolean selected = role.roleId.equals(curRole);
             CharacterPackManager.CharacterPack defaultPack = role.skins.get(0);
-            LinearLayout card = makeRoleCard(role, defaultPack, selected);
+            LinearLayout card = makeRoleCard(role, defaultPack, selected, false);
             card.setOnClickListener(v -> {
                 if (role.roleId.equals(cfg.callRoleId)) return;
                 cfg.callRoleId = role.roleId;
@@ -1100,6 +1734,478 @@ public final class MainActivity extends Activity {
             if (callStickyPreviewView != null) callStickyPreviewView.stopAndRelease();
             if (activeWorkspaceTab == 1 && callMiniPreviewView != null) {
                 callMiniPreviewView.reloadMiniPreview(cfg, lastPreviewedCallActionId);
+            }
+        }
+    }
+
+    // ==================== 独立「充电动画」工作区（1:1 统一视觉规范） ====================
+
+    private void buildChargeWorkspace(LinearLayout parent) {
+        LinearLayout previewCard = makeCard(parent);
+        chargeHeroPreviewCard = previewCard;
+        previewCard.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        int previewW = dp(188);
+        int previewH = Math.round(previewW * (CameraGeometry.REF_H / CameraGeometry.REF_W));
+
+        FrameLayout frame = new FrameLayout(this);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(previewW, previewH);
+        flp.topMargin = dp(2);
+        flp.bottomMargin = dp(8);
+        frame.setLayoutParams(flp);
+        frame.setBackground(pillBg(0xFF000000, dark ? 0xFF2B3245 : 0xFFDCE1EC, 24));
+        frame.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(24));
+            }
+        });
+        frame.setClipToOutline(true);
+        frame.setOnClickListener(v -> triggerChargeLivePreview());
+        previewCard.addView(frame);
+
+        chargeMiniPreviewView = new com.fliphalo.app.engine.ChargeAnimView(this);
+        chargeMiniPreviewView.setConfig(cfg);
+        chargeMiniPreviewView.setMiniPreviewMode(true);
+        frame.addView(chargeMiniPreviewView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        chargeHeroNowPlayingLabel = new TextView(this);
+        chargeHeroNowPlayingLabel.setText("正在预览：GEMINI · 干饭中");
+        chargeHeroNowPlayingLabel.setTextSize(12f);
+        chargeHeroNowPlayingLabel.setTextColor(cSub);
+        chargeHeroNowPlayingLabel.setGravity(Gravity.CENTER);
+        chargeHeroNowPlayingLabel.setPadding(0, 0, 0, dp(10));
+        previewCard.addView(chargeHeroNowPlayingLabel);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        previewCard.addView(btnRow);
+
+        TextView btnFullCharge = makeActionButton("全屏充电预览", cAccent, cAccentText, 0, 5);
+        btnFullCharge.setOnClickListener(v -> triggerChargeLivePreview());
+        btnRow.addView(btnFullCharge);
+
+        TextView btnNextCharge = makeActionButton("↻ 换一个状态", cTrack, cText, 5, 0);
+        btnNextCharge.setOnClickListener(v -> refreshChargeMiniPreview(true));
+        btnRow.addView(btnNextCharge);
+
+        addSectionHeader(parent, "充电设置");
+        LinearLayout chargeSwitchCard = makeCard(parent);
+
+        addRowLabel(chargeSwitchCard, "显示内容", "仅合盖息屏状态下生效，插电显示干饭，充满显示吃饱，未满拔电显示还没吃饱；选「仅萌宠」可关闭镜头光效");
+        addSegmentRow(chargeSwitchCard,
+                new String[]{"关闭", "全开", "仅光效", "仅萌宠"},
+                cfg.chargeMode,
+                idx -> {
+                    cfg.chargeMode = idx;
+                    cfg.chargeAnimEnabled = (idx != HaloConfig.MODE_OFF);
+                    applyAndPreviewCharge();
+                });
+
+        addDivider(chargeSwitchCard);
+        addRowLabel(chargeSwitchCard, "满电阈值（吃饱电量）", "适配系统智能充电：充到设定电量即弹出「吃饱了」动画提醒拔掉充电器");
+        LinearLayout thresholdWrap = new LinearLayout(this);
+        thresholdWrap.setOrientation(LinearLayout.VERTICAL);
+        chargeSwitchCard.addView(thresholdWrap);
+
+        Runnable[] rebuildThresholdRow = new Runnable[1];
+        rebuildThresholdRow[0] = () -> {
+            thresholdWrap.removeAllViews();
+            int cur = cfg.chargeFullThreshold;
+            int selIdx = (cur == 80) ? 0 : (cur == 90) ? 1 : (cur == 100) ? 2 : 3;
+            String customLabel = (selIdx == 3) ? ("自定义(" + cur + "%)") : "自定义";
+            addSegmentRow(thresholdWrap,
+                    new String[]{"80%", "90%", "100%", customLabel},
+                    selIdx,
+                    idx -> {
+                        if (idx == 0) {
+                            cfg.chargeFullThreshold = 80;
+                            cfg.saveAndSync(this);
+                            rebuildThresholdRow[0].run();
+                            refreshChargeMiniPreview(false);
+                        } else if (idx == 1) {
+                            cfg.chargeFullThreshold = 90;
+                            cfg.saveAndSync(this);
+                            rebuildThresholdRow[0].run();
+                            refreshChargeMiniPreview(false);
+                        } else if (idx == 2) {
+                            cfg.chargeFullThreshold = 100;
+                            cfg.saveAndSync(this);
+                            rebuildThresholdRow[0].run();
+                            refreshChargeMiniPreview(false);
+                        } else {
+                            showCustomChargeThresholdDialog(() -> {
+                                rebuildThresholdRow[0].run();
+                                refreshChargeMiniPreview(false);
+                            });
+                        }
+                    });
+        };
+        rebuildThresholdRow[0].run();
+
+        addDivider(chargeSwitchCard);
+        addSwitchRow(chargeSwitchCard,
+                "跟随系统方向锁定",
+                "充电仅支持竖屏 0°/180°（绝不横屏）；开启后尊重系统方向锁，关闭时随拿取实时上下翻转",
+                cfg.followRotationLock,
+                checked -> {
+                    cfg.followRotationLock = checked;
+                    cfg.saveAndSync(this);
+                });
+
+        addSectionHeader(parent, "充电萌宠");
+        LinearLayout chargePetCard = makeCard(parent);
+
+        addRowLabel(chargePetCard, "选择充电角色", "经典原版 9 大萌宠专属吃播，支持干饭 / 吃饱 / 还没吃饱三态（部分角色待补充时自动回退）");
+        HorizontalScrollView roleHsv = new HorizontalScrollView(this);
+        roleHsv.setHorizontalScrollBarEnabled(false);
+        chargeRoleRowContainer = new LinearLayout(this);
+        chargeRoleRowContainer.setOrientation(LinearLayout.HORIZONTAL);
+        chargeRoleRowContainer.setPadding(dp(2), dp(6), dp(2), dp(4));
+        roleHsv.addView(chargeRoleRowContainer);
+        chargePetCard.addView(roleHsv);
+        rebuildChargeRoleRow();
+
+        addDivider(chargePetCard);
+        addRowLabel(chargePetCard, "预览充电状态", "真实充放电将自动对应：插电(干饭中) / 充满(吃饱了) / 未满拔电(还没吃饱)");
+        addSegmentRow(chargePetCard,
+                CHARGE_ACT_LABELS,
+                indexOfStr(CHARGE_ACT_KEYS, cfg.chargeActionId, 0),
+                idx -> {
+                    cfg.chargeActionId = CHARGE_ACT_KEYS[idx];
+                    cfg.saveAndSync(this);
+                    refreshChargeMiniPreview(false);
+                });
+
+        addSectionHeader(parent, "充电光效");
+        LinearLayout chargeHaloCard = makeCard(parent);
+
+        addRowLabel(chargeHaloCard, "镜头形状", "自动匹配 MIX Flip 物理双摄布局");
+        addSegmentRow(chargeHaloCard,
+                new String[]{"双摄独立", "连体胶囊", "单镜隐蔽"},
+                cfg.chargeHaloShape,
+                idx -> {
+                    cfg.chargeHaloShape = idx;
+                    applyAndPreviewCharge();
+                });
+
+        addDivider(chargeHaloCard);
+        addRowLabel(chargeHaloCard, "流光动效", null);
+        addSegmentRow(chargeHaloCard,
+                new String[]{"双环滚动", "整圈高亮", "波纹扩散"},
+                cfg.chargeHaloAnimStyle,
+                idx -> {
+                    cfg.chargeHaloAnimStyle = idx;
+                    applyAndPreviewCharge();
+                });
+
+        addDivider(chargeHaloCard);
+        addRowLabel(chargeHaloCard, "保护壳贴合", "决定充电光环紧贴镜头金属圈外沿的精准尺寸");
+        addSegmentRow(chargeHaloCard,
+                new String[]{"裸机贴合", "钢圈保护壳", "加厚保护壳"},
+                cfg.chargeCaseFit,
+                idx -> {
+                    cfg.chargeCaseFit = idx;
+                    applyAndPreviewCharge();
+                });
+
+        addDivider(chargeHaloCard);
+        addRowLabel(chargeHaloCard, "光效亮度", null);
+        addSegmentRow(chargeHaloCard,
+                new String[]{"柔和", "适中", "醒目"},
+                cfg.chargeBrightnessLevel,
+                idx -> {
+                    cfg.chargeBrightnessLevel = idx;
+                    applyAndPreviewCharge();
+                });
+
+        addDivider(chargeHaloCard);
+        addRowLabel(chargeHaloCard, "充电光效配色", "充满电时自动切为翡翠绿高亮提示；其余充电/拔电状态使用此处所选光色");
+        buildChargeColorPaletteRow(chargeHaloCard);
+
+        if (activeWorkspaceTab == 2) {
+            refreshChargeMiniPreview(false);
+        }
+    }
+
+    private void applyAndPreviewCharge() {
+        cfg.saveAndSync(this);
+        if (chargeMiniPreviewView != null) {
+            chargeMiniPreviewView.setConfig(cfg);
+        }
+        if (chargeStickyPreviewView != null && chargeStickyDocked) {
+            chargeStickyPreviewView.setConfig(cfg);
+        }
+    }
+
+    private void showCustomChargeThresholdDialog(Runnable onSaved) {
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        et.setText(String.valueOf(cfg.chargeFullThreshold));
+        et.setSelection(et.getText().length());
+        et.setHint("请输入 50 ~ 100 的整数");
+        int pad = dp(20);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, dp(10), pad, dp(4));
+        box.addView(et);
+
+        new AlertDialog.Builder(this)
+                .setTitle("自定义满电阈值 (%)")
+                .setMessage("输入 50 ~ 100 之间的电量百分比（例如智能充电设为 85% 时，充到 85% 即提示吃饱）")
+                .setView(box)
+                .setPositiveButton("确定", (d, w) -> {
+                    try {
+                        int val = Integer.parseInt(et.getText().toString().trim());
+                        val = Math.max(50, Math.min(100, val));
+                        cfg.chargeFullThreshold = val;
+                        cfg.saveAndSync(this);
+                        if (onSaved != null) onSaved.run();
+                    } catch (Throwable ignored) {
+                        Toast.makeText(this, "请输入 50 ~ 100 的有效数字", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("取消", (d, w) -> {
+                    if (onSaved != null) onSaved.run();
+                })
+                .show();
+    }
+
+    private void triggerChargeLivePreview() {
+        cfg.saveAndSync(this);
+        Intent it = new Intent(FlipHaloBridge.ACTION_PREVIEW_CHARGE);
+        it.putExtra(FlipHaloBridge.EXTRA_CONFIG_JSON, cfg.toJson());
+        it.putExtra(FlipHaloBridge.EXTRA_CHARGE_ACTION, cfg.chargeActionId);
+        sendBroadcast(it);
+        Toast.makeText(MainActivity.this, "已触发外屏 4 秒充电预览（点击屏幕提前退出）", Toast.LENGTH_SHORT).show();
+    }
+
+    private void rebuildChargeRoleRow() {
+        if (chargeRoleRowContainer == null) return;
+        chargeRoleRowContainer.removeAllViews();
+        List<CharacterPackManager.CharacterPack> allPacks = CharacterPackManager.listPacks(this, cfg);
+        List<CharacterPackManager.RoleGroup> roles = CharacterPackManager.groupPacksByRole(allPacks);
+        String curRole = (cfg.chargeRoleId != null && !cfg.chargeRoleId.isEmpty()) ? cfg.chargeRoleId : "gemini";
+        for (CharacterPackManager.RoleGroup role : roles) {
+            boolean selected = role.roleId.equals(curRole);
+            CharacterPackManager.CharacterPack defaultPack = role.skins.get(0);
+            LinearLayout card = makeRoleCard(role, defaultPack, selected, false);
+            boolean hasAny = com.fliphalo.app.engine.FluidAnimClip.hasChargeAsset(this, role.roleId, "eat")
+                    || com.fliphalo.app.engine.FluidAnimClip.hasChargeAsset(this, role.roleId, "full")
+                    || com.fliphalo.app.engine.FluidAnimClip.hasChargeAsset(this, role.roleId, "hungry");
+            card.setAlpha(hasAny ? 1.0f : 0.45f);
+            card.setOnClickListener(v -> {
+                if (role.roleId.equals(cfg.chargeRoleId)) return;
+                cfg.chargeRoleId = role.roleId;
+                cfg.saveAndSync(this);
+                rebuildChargeRoleRow();
+                refreshChargeMiniPreview(false);
+                if (!hasAny) {
+                    Toast.makeText(MainActivity.this, role.roleName + " 充电素材待补充，暂用默认角色预览", Toast.LENGTH_SHORT).show();
+                }
+            });
+            chargeRoleRowContainer.addView(card);
+        }
+    }
+
+    private void buildChargeColorPaletteRow(LinearLayout card) {
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(4), dp(2), dp(4));
+        hsv.addView(row);
+        card.addView(hsv);
+
+        chargeColorDotViews.clear();
+        for (int c : HaloConfig.PRESET_COLORS) {
+            TextView dot = new TextView(this);
+            int sz = dp(34);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sz, sz);
+            lp.rightMargin = dp(10);
+            dot.setLayoutParams(lp);
+            dot.setGravity(Gravity.CENTER);
+            dot.setTextSize(14f);
+            dot.setTypeface(null, Typeface.BOLD);
+            dot.setTag(c);
+            dot.setOnClickListener(v -> {
+                cfg.chargeColor = c;
+                refreshChargeColorDots();
+                cfg.saveAndSync(this);
+                if (chargeMiniPreviewView != null) {
+                    chargeMiniPreviewView.setConfig(cfg);
+                }
+                if (chargeStickyPreviewView != null && chargeStickyDocked) {
+                    chargeStickyPreviewView.setConfig(cfg);
+                }
+            });
+            chargeColorDotViews.add(dot);
+            row.addView(dot);
+        }
+        refreshChargeColorDots();
+    }
+
+    private void refreshChargeColorDots() {
+        for (TextView dot : chargeColorDotViews) {
+            int c = (Integer) dot.getTag();
+            boolean sel = (c == cfg.chargeColor);
+            boolean isLightDot = isLightColor(c);
+            if (sel) {
+                GradientDrawable halo = new GradientDrawable();
+                halo.setShape(GradientDrawable.OVAL);
+                halo.setColor(0x00000000);
+                halo.setStroke(dp(2), cText);
+                GradientDrawable inner = new GradientDrawable();
+                inner.setShape(GradientDrawable.OVAL);
+                inner.setColor(c);
+                if (c == 0xFFFFFFFF && !dark) inner.setStroke(1, 0xFFD1D5DB);
+                LayerDrawable ld = new LayerDrawable(new Drawable[]{halo, inner});
+                int inset = dp(3);
+                ld.setLayerInset(1, inset, inset, inset, inset);
+                dot.setBackground(ld);
+                dot.setText("✓");
+                dot.setTextColor(isLightDot ? 0xFF111827 : 0xFFFFFFFF);
+            } else {
+                GradientDrawable inner = new GradientDrawable();
+                inner.setShape(GradientDrawable.OVAL);
+                inner.setColor(c);
+                if (c == 0xFFFFFFFF && !dark) inner.setStroke(1, 0xFFD1D5DB);
+                LayerDrawable ld = new LayerDrawable(new Drawable[]{inner});
+                int inset = dp(3);
+                ld.setLayerInset(0, inset, inset, inset, inset);
+                dot.setBackground(ld);
+                dot.setText("");
+            }
+        }
+    }
+
+    private void refreshChargeMiniPreview(boolean cycleNextState) {
+        if (chargeMiniPreviewView == null) return;
+        if (cycleNextState) {
+            int idx = indexOfStr(CHARGE_ACT_KEYS, cfg.chargeActionId, 0);
+            cfg.chargeActionId = CHARGE_ACT_KEYS[(idx + 1) % CHARGE_ACT_KEYS.length];
+            cfg.saveAndSync(this);
+        }
+        String targetAct = cfg.chargeActionId != null ? cfg.chargeActionId : "eat";
+        String actLabel = CHARGE_ACT_LABELS[indexOfStr(CHARGE_ACT_KEYS, targetAct, 0)];
+        String roleName = cfg.chargeRoleId != null ? cfg.chargeRoleId.toUpperCase(java.util.Locale.US) : "GEMINI";
+        if (chargeStickyDocked && chargeStickyPreviewView != null) {
+            chargeStickyPreviewView.reloadMiniPreview(cfg, targetAct);
+        } else {
+            chargeMiniPreviewView.reloadMiniPreview(cfg, targetAct);
+        }
+        if (chargeHeroNowPlayingLabel != null) {
+            chargeHeroNowPlayingLabel.setText("正在预览：" + roleName + " · " + actLabel);
+        }
+        if (chargeStickyNowPlayingLabel != null) {
+            chargeStickyNowPlayingLabel.setText(roleName + " · " + actLabel);
+        }
+    }
+
+    private LinearLayout buildChargeStickyFloatingPreviewBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(pillBg(cCard, dark ? 0xFF333B52 : 0xFFD9E0EE, 18));
+        bar.setPadding(dp(12), dp(10), dp(12), dp(10));
+        bar.setElevation(dp(10));
+
+        int pw = dp(84);
+        int ph = Math.round(pw * (CameraGeometry.REF_H / CameraGeometry.REF_W));
+        FrameLayout frame = new FrameLayout(this);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(pw, ph);
+        flp.rightMargin = dp(12);
+        frame.setLayoutParams(flp);
+        frame.setBackground(pillBg(0xFF000000, dark ? 0xFF2B3245 : 0xFFDCE1EC, 14));
+        frame.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(14));
+            }
+        });
+        frame.setClipToOutline(true);
+        frame.setOnClickListener(v -> triggerChargeLivePreview());
+        bar.addView(frame);
+
+        chargeStickyPreviewView = new com.fliphalo.app.engine.ChargeAnimView(this);
+        chargeStickyPreviewView.setConfig(cfg);
+        chargeStickyPreviewView.setMiniPreviewMode(true);
+        frame.addView(chargeStickyPreviewView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout infoCol = new LinearLayout(this);
+        infoCol.setOrientation(LinearLayout.VERTICAL);
+        infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bar.addView(infoCol);
+
+        TextView head = new TextView(this);
+        head.setText("充电实时预览");
+        head.setTextSize(13f);
+        head.setTypeface(null, Typeface.BOLD);
+        head.setTextColor(cText);
+        infoCol.addView(head);
+
+        chargeStickyNowPlayingLabel = new TextView(this);
+        chargeStickyNowPlayingLabel.setText("切换角色或状态即可实时播放");
+        chargeStickyNowPlayingLabel.setTextSize(12.5f);
+        chargeStickyNowPlayingLabel.setTypeface(null, Typeface.BOLD);
+        chargeStickyNowPlayingLabel.setTextColor(cAccent);
+        chargeStickyNowPlayingLabel.setSingleLine(true);
+        chargeStickyNowPlayingLabel.setPadding(0, dp(4), 0, dp(8));
+        infoCol.addView(chargeStickyNowPlayingLabel);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        infoCol.addView(actions);
+
+        TextView replayBtn = new TextView(this);
+        replayBtn.setText("↻ 换状态");
+        replayBtn.setTextSize(12f);
+        replayBtn.setTypeface(null, Typeface.BOLD);
+        replayBtn.setTextColor(cText);
+        replayBtn.setGravity(Gravity.CENTER);
+        replayBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+        replayBtn.setBackground(pillBg(cTrack, 0, 10));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rlp.rightMargin = dp(8);
+        replayBtn.setLayoutParams(rlp);
+        replayBtn.setOnClickListener(v -> refreshChargeMiniPreview(true));
+        actions.addView(replayBtn);
+
+        TextView fullBtn = new TextView(this);
+        fullBtn.setText("全屏预览");
+        fullBtn.setTextSize(12f);
+        fullBtn.setTypeface(null, Typeface.BOLD);
+        fullBtn.setTextColor(cAccentText);
+        fullBtn.setGravity(Gravity.CENTER);
+        fullBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+        fullBtn.setBackground(pillBg(cAccent, 0, 10));
+        fullBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        fullBtn.setOnClickListener(v -> triggerChargeLivePreview());
+        actions.addView(fullBtn);
+
+        return bar;
+    }
+
+    private void setChargeStickyDocked(boolean dock) {
+        if (activeWorkspaceTab != 2) dock = false;
+        if (chargeStickyDocked == dock || chargeStickyPreviewCard == null) return;
+        chargeStickyDocked = dock;
+        if (dock) {
+            if (chargeMiniPreviewView != null) chargeMiniPreviewView.stopAndRelease();
+            chargeStickyPreviewCard.setVisibility(View.VISIBLE);
+            if (chargeStickyPreviewView != null) {
+                chargeStickyPreviewView.reloadMiniPreview(cfg, cfg.chargeActionId);
+            }
+        } else {
+            chargeStickyPreviewCard.setVisibility(View.GONE);
+            if (chargeStickyPreviewView != null) chargeStickyPreviewView.stopAndRelease();
+            if (activeWorkspaceTab == 2 && chargeMiniPreviewView != null) {
+                chargeMiniPreviewView.reloadMiniPreview(cfg, cfg.chargeActionId);
             }
         }
     }
@@ -1471,6 +2577,14 @@ public final class MainActivity extends Activity {
             CharacterPackManager.RoleGroup role,
             CharacterPackManager.CharacterPack defaultPack,
             boolean selected) {
+        return makeRoleCard(role, defaultPack, selected, true);
+    }
+
+    private LinearLayout makeRoleCard(
+            CharacterPackManager.RoleGroup role,
+            CharacterPackManager.CharacterPack defaultPack,
+            boolean selected,
+            boolean showSkinCount) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1506,13 +2620,15 @@ public final class MainActivity extends Activity {
         nameTv.setGravity(Gravity.CENTER);
         card.addView(nameTv);
 
-        TextView subTv = new TextView(this);
-        subTv.setText(role.skins.size() > 1 ? (role.skins.size() + "套皮肤") : "原版");
-        subTv.setTextSize(10.5f);
-        subTv.setTextColor(cSub);
-        subTv.setSingleLine(true);
-        subTv.setGravity(Gravity.CENTER);
-        card.addView(subTv);
+        if (showSkinCount) {
+            TextView subTv = new TextView(this);
+            subTv.setText(role.skins.size() > 1 ? (role.skins.size() + "套皮肤") : "原版");
+            subTv.setTextSize(10.5f);
+            subTv.setTextColor(cSub);
+            subTv.setSingleLine(true);
+            subTv.setGravity(Gravity.CENTER);
+            card.addView(subTv);
+        }
 
         return card;
     }
@@ -1796,7 +2912,12 @@ public final class MainActivity extends Activity {
         cfg.saveAndSync(this);
         if (activeWorkspaceTab == 1) {
             setStickyDocked(false);
+            setChargeStickyDocked(false);
             refreshCallMiniPreview(false);
+        } else if (activeWorkspaceTab == 2) {
+            setStickyDocked(false);
+            setCallStickyDocked(false);
+            refreshChargeMiniPreview(false);
         } else if (stickyDocked && stickyPreviewView != null) {
             stickyPreviewView.setConfig(cfg);
         } else if (miniPreviewView != null) {
@@ -2002,6 +3123,7 @@ public final class MainActivity extends Activity {
                 }
             }
         }
+        updateSettingsStatusText();
     }
 
     private void showActivationGuide() {

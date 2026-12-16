@@ -86,12 +86,32 @@ public final class HaloConfig {
     public boolean useFluidAnim = true;
     /** true = 开启系统电话外屏来电秀接管（仅新版） */
     public boolean callTakeoverEnabled = true;
+    /** 来电接管显示模式：0=关闭 / 1=全开 / 2=仅光效 / 3=仅萌宠 */
+    public int callMode = MODE_BOTH;
     /** 来电接管专属角色（9 大主力角色 ID：gemini/claude/deepseek/gpt/doubao/grok/kimi/qwen/glm） */
     public String callRoleId = "gemini";
     /** 来电接管专属动作：random / call_peek / call_handset / call_dance */
     public String callActionId = "random";
     /** 来电接管专属光效配色（默认翠绿，保护壳与亮度共用全局硬件设置） */
     public int callColor = 0xFF22C55E;
+
+    /** true = 开启外屏息屏充电动画（仅合盖息屏生效，单次 4 秒） */
+    public boolean chargeAnimEnabled = true;
+    /** 充电动画显示模式：0=关闭 / 1=全开 / 2=仅光效 / 3=仅萌宠 */
+    public int chargeMode = MODE_BOTH;
+    /** 充电动画专属角色（9 大经典角色 ID） */
+    public String chargeRoleId = "gemini";
+    /** 充电预览默认动作：eat / full / hungry */
+    public String chargeActionId = "eat";
+    /** 充电动画专属光效配色 */
+    public int chargeColor = 0xFF22C55E;
+    /** 充电动画专属镜头光效形状、动效、保护壳贴合与亮度 */
+    public int chargeHaloShape = SHAPE_DUAL;
+    public int chargeHaloAnimStyle = HALO_DUAL_SPIN;
+    public int chargeCaseFit = CASE_STEEL;
+    public int chargeBrightnessLevel = BRIGHT_MID;
+    /** 充电满电阈值（默认 100%，可设为 80/90/自定义以适配智能充电） */
+    public int chargeFullThreshold = 100;
 
     public boolean pocketGuard = true;
     public boolean dndSilence = true;
@@ -130,6 +150,15 @@ public final class HaloConfig {
 
     public float brightnessAlpha() {
         switch (brightnessLevel) {
+            case BRIGHT_LOW: return 0.45f;
+            case BRIGHT_HIGH: return 1.00f;
+            case BRIGHT_MID:
+            default: return 0.78f;
+        }
+    }
+
+    public float chargeBrightnessAlpha() {
+        switch (chargeBrightnessLevel) {
             case BRIGHT_LOW: return 0.45f;
             case BRIGHT_HIGH: return 1.00f;
             case BRIGHT_MID:
@@ -178,9 +207,20 @@ public final class HaloConfig {
             o.put("showAppIcon", showAppIcon);
             o.put("useFluidAnim", useFluidAnim);
             o.put("callTakeoverEnabled", callTakeoverEnabled);
+            o.put("callMode", callMode);
             o.put("callRoleId", callRoleId != null ? callRoleId : "gemini");
             o.put("callActionId", callActionId != null ? callActionId : "random");
             o.put("callColor", callColor);
+            o.put("chargeAnimEnabled", chargeAnimEnabled);
+            o.put("chargeMode", chargeMode);
+            o.put("chargeRoleId", chargeRoleId != null ? chargeRoleId : "gemini");
+            o.put("chargeActionId", chargeActionId != null ? chargeActionId : "eat");
+            o.put("chargeColor", chargeColor);
+            o.put("chargeHaloShape", chargeHaloShape);
+            o.put("chargeHaloAnimStyle", chargeHaloAnimStyle);
+            o.put("chargeCaseFit", chargeCaseFit);
+            o.put("chargeBrightnessLevel", chargeBrightnessLevel);
+            o.put("chargeFullThreshold", chargeFullThreshold);
             o.put("pocketGuard", pocketGuard);
             o.put("dndSilence", dndSilence);
             o.put("nightModeEnabled", nightModeEnabled);
@@ -222,9 +262,26 @@ public final class HaloConfig {
             c.showAppIcon = o.optBoolean("showAppIcon", true);
             c.useFluidAnim = o.optBoolean("useFluidAnim", true);
             c.callTakeoverEnabled = o.optBoolean("callTakeoverEnabled", true);
+            c.callMode = o.has("callMode")
+                    ? clamp(o.optInt("callMode", MODE_BOTH), MODE_OFF, MODE_ANIM_ONLY)
+                    : (c.callTakeoverEnabled ? MODE_BOTH : MODE_OFF);
+            c.callTakeoverEnabled = (c.callMode != MODE_OFF);
             c.callRoleId = o.optString("callRoleId", "gemini");
             c.callActionId = o.optString("callActionId", "random");
             c.callColor = o.optInt("callColor", 0xFF22C55E);
+            c.chargeAnimEnabled = o.optBoolean("chargeAnimEnabled", true);
+            c.chargeMode = o.has("chargeMode")
+                    ? clamp(o.optInt("chargeMode", MODE_BOTH), MODE_OFF, MODE_ANIM_ONLY)
+                    : (c.chargeAnimEnabled ? MODE_BOTH : MODE_OFF);
+            c.chargeAnimEnabled = (c.chargeMode != MODE_OFF);
+            c.chargeRoleId = o.optString("chargeRoleId", "gemini");
+            c.chargeActionId = o.optString("chargeActionId", "eat");
+            c.chargeColor = o.optInt("chargeColor", 0xFF22C55E);
+            c.chargeHaloShape = clamp(o.optInt("chargeHaloShape", SHAPE_DUAL), SHAPE_DUAL, SHAPE_SINGLE);
+            c.chargeHaloAnimStyle = clamp(o.optInt("chargeHaloAnimStyle", HALO_DUAL_SPIN), HALO_DUAL_SPIN, HALO_RIPPLE);
+            c.chargeCaseFit = clamp(o.optInt("chargeCaseFit", CASE_STEEL), CASE_BARE, CASE_THICK);
+            c.chargeBrightnessLevel = clamp(o.optInt("chargeBrightnessLevel", BRIGHT_MID), BRIGHT_LOW, BRIGHT_HIGH);
+            c.chargeFullThreshold = clamp(o.optInt("chargeFullThreshold", 100), 50, 100);
             c.pocketGuard = o.optBoolean("pocketGuard", true);
             c.dndSilence = o.optBoolean("dndSilence", true);
             c.nightModeEnabled = o.optBoolean("nightModeEnabled", true);

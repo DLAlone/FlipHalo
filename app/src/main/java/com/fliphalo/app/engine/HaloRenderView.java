@@ -157,6 +157,25 @@ public final class HaloRenderView extends View {
         invalidate();
     }
 
+    public void renderExternalHalo(
+            Canvas canvas, CameraGeometry geo, float scale,
+            HaloConfig extCfg, int color, float phase, float alpha, boolean drawHardware) {
+        if (canvas == null || geo == null || extCfg == null) return;
+        HaloConfig prevCfg = this.cfg;
+        int prevColor = this.activeColor;
+        boolean prevMini = this.miniPreviewMode;
+        this.cfg = extCfg;
+        this.activeColor = color;
+        this.miniPreviewMode = drawHardware;
+        if (drawHardware) {
+            drawMockCameraHardware(canvas, geo, scale);
+        }
+        drawCameraHalo(canvas, geo, scale, phase, alpha);
+        this.cfg = prevCfg;
+        this.activeColor = prevColor;
+        this.miniPreviewMode = prevMini;
+    }
+
     public void setPlaybackListener(PlaybackListener l) {
         this.listener = l;
     }
